@@ -11,6 +11,7 @@
 // 依赖：OverlapTintHighlighter.cs（已在你工程中）
 // 备注：本脚本保留你之前的“路线2 选点、键盘操控、Undo/Redo、快照保存/加载”等结构（按常见字段命名）。
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -152,6 +153,8 @@ public class InteractionPlacementController : MonoBehaviour
     private GameObject _previewInstance;
     private StoneManipulator _previewManipulator;
     private OverlapTintHighlighter _previewTint;
+    private Coroutine _metadataLoadCoroutine;
+    private bool _stoneLoadInProgress;
 
     private bool _hasSelectedPoint;
 
@@ -290,14 +293,39 @@ public class InteractionPlacementController : MonoBehaviour
             return;
         }
 
-        // 清空现有石件
+        if (_metadataLoadCoroutine != null)
+            StopCoroutine(_metadataLoadCoroutine);
+
+        _metadataLoadCoroutine = StartCoroutine(RefreshStonesFromExternalAsync());
+    }
+
+    private IEnumerator RefreshStonesFromExternalAsync()
+    {
         Stones.Clear();
-
-        // ✅只查数据库/拼路径：Prefab = null（不会卡顿）
-        Stones.AddRange(stoneLoader.QueryAllStoneMetas());
-
-        // 刷新 UI 列表
         BuildStoneList();
+        SetStatusBase("正在后台读取石件数据库...");
+
+        List<StoneInfo> loaded = null;
+        Exception loadError = null;
+        yield return stoneLoader.QueryAllStoneMetasAsync(
+            result => loaded = result,
+            error => loadError = error);
+
+        _metadataLoadCoroutine = null;
+
+        if (loadError != null)
+        {
+            SetStatusBase("石件数据库读取失败: " + loadError.Message);
+            yield break;
+        }
+
+        if (loaded != null)
+            Stones.AddRange(loaded);
+
+        BuildStoneList();
+        SetStatusBase(Stones.Count > 0
+            ? $"石件列表加载完成,共 {Stones.Count} 件."
+            : "石件列表为空,请检查数据库和模型路径.");
     }
 
     public Sprite GetStoneThumbnailSprite(StoneInfo stone)
@@ -697,6 +725,7 @@ public class InteractionPlacementController : MonoBehaviour
         ClearOverwriteGuard();
         ClearRepeatUseConfirm();
         CancelPreviewInternal();
+        _currentStone = null;
 
         _stoneChooseArmed = _hasSelectedPoint;
         SetState(_hasSelectedPoint ? PlacementState.ChoosingStone : PlacementState.Idle);
@@ -765,6 +794,12 @@ private StoneLoader GetStoneLoader()
     // =========================
     public void SelectStone(StoneInfo stone)
     {
+        if (_stoneLoadInProgress)
+        {
+            SetStatusBase("已有石件正在加载,请稍候...");
+            return;
+        }
+
         // ✅硬门禁：必须先点击[石件选择](Step2)，才允许从右侧列表真正选石件
         if (!_stoneChooseArmed)
         {
@@ -815,16 +850,49 @@ private StoneLoader GetStoneLoader()
                 return;
             }
 
-            SetStatusBase("正在加载石件,请稍候...");
-            var prefab = loader.EnsurePrefabLoaded(_currentStone);
-            if (prefab == null)
-            {
-                SetStatusBase("石件加载失败,请检查路径/MTL/文件是否存在.");
-                return;
-            }
+            _stoneLoadInProgress = true;
+            StartCoroutine(LoadStoneAndCreatePreviewAsync(_currentStone, loader));
+            return;
         }
 
-        CreatePreviewAtSelectedPoint();        // 这里就能拿到 _currentStone.Prefab 了
+        CompleteStoneSelection();
+    }
+
+    private IEnumerator LoadStoneAndCreatePreviewAsync(StoneInfo stone, StoneLoader loader)
+    {
+        GameObject prefab = null;
+        Exception loadError = null;
+
+        yield return loader.EnsurePrefabLoadedAsync(
+            stone,
+            result => prefab = result,
+            (progress, stage) =>
+            {
+                int percent = Mathf.RoundToInt(Mathf.Clamp01(progress) * 100f);
+                SetStatusBase($"{stage} {percent}%");
+            },
+            error => loadError = error);
+
+        _stoneLoadInProgress = false;
+
+        if (loadError != null || prefab == null)
+        {
+            SetStatusBase("石件加载失败: " + (loadError?.Message ?? "未知错误"));
+            yield break;
+        }
+
+        if (_currentStone != stone || !_stoneChooseArmed || !_hasSelectedPoint)
+        {
+            SetStatusBase("石件已载入缓存,但当前选择流程已取消.");
+            yield break;
+        }
+
+        CompleteStoneSelection();
+    }
+
+    private void CompleteStoneSelection()
+    {
+        CreatePreviewAtSelectedPoint();
         if (_previewInstance == null)
         {
             SetStatusBase("石件预览创建失败(请检查 Prefab 是否为空 / modelRootObject 是否设置).");

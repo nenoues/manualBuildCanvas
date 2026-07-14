@@ -1,8 +1,10 @@
 ﻿using Dummiesman;
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Data.SqlClient;
 using System.IO;
+using System.Threading.Tasks;
 using UnityEngine;
 
 public class StoneLoader : MonoBehaviour
@@ -201,6 +203,37 @@ public class StoneLoader : MonoBehaviour
     }
 
     /// <summary>
+    /// 后台查询数据库并检查外部文件路径，避免进入归安页面时阻塞主线程。
+    /// 回调始终由该协程在 Unity 主线程触发。
+    /// </summary>
+    public IEnumerator QueryAllStoneMetasAsync(
+        Action<List<StoneInfo>> onDone,
+        Action<Exception> onError = null)
+    {
+        Task<List<StoneInfo>> task = Task.Run(QueryAllStoneMetas);
+        while (!task.IsCompleted)
+            yield return null;
+
+        if (task.IsFaulted)
+        {
+            Exception error = task.Exception?.GetBaseException() ?? new Exception("石件数据库查询失败");
+            onError?.Invoke(error);
+            onDone?.Invoke(new List<StoneInfo>());
+            yield break;
+        }
+
+        if (task.IsCanceled)
+        {
+            var error = new OperationCanceledException("石件数据库查询已取消");
+            onError?.Invoke(error);
+            onDone?.Invoke(new List<StoneInfo>());
+            yield break;
+        }
+
+        onDone?.Invoke(task.Result ?? new List<StoneInfo>());
+    }
+
+    /// <summary>
     /// ✅给列表用：返回缩略图 Sprite（缓存）
     /// </summary>
     public Sprite GetThumbnailSprite(StoneInfo stone)
@@ -369,6 +402,75 @@ public class StoneLoader : MonoBehaviour
             LogErr($"加载失败 stoneId={stone.Id} name={stone.Name}：{ex.Message}");
             return null;
         }
+    }
+
+    /// <summary>
+    /// 大模型异步加载入口：OBJ/MTL 文本解析与磁盘读取在后台线程执行，
+    /// Unity Mesh/Material/Texture 对象在主线程分帧创建。
+    /// </summary>
+    public IEnumerator EnsurePrefabLoadedAsync(
+        StoneInfo stone,
+        Action<GameObject> onDone,
+        Action<float, string> onProgress = null,
+        Action<Exception> onError = null)
+    {
+        if (stone == null)
+        {
+            var error = new ArgumentNullException(nameof(stone));
+            LogWarn("EnsurePrefabLoadedAsync 入参 stone 为 null。");
+            onError?.Invoke(error);
+            onDone?.Invoke(null);
+            yield break;
+        }
+
+        if (stone.Prefab != null)
+        {
+            onProgress?.Invoke(1f, "石件已在缓存中");
+            onDone?.Invoke(stone.Prefab);
+            yield break;
+        }
+
+        if (string.IsNullOrWhiteSpace(stone.ObjFullPath) || !File.Exists(stone.ObjFullPath))
+        {
+            var error = new FileNotFoundException("OBJ 文件不存在", stone.ObjFullPath);
+            LogErr($"OBJ 文件不存在，无法异步加载：stoneId={stone.Id} path='{stone.ObjFullPath}'");
+            onError?.Invoke(error);
+            onDone?.Invoke(null);
+            yield break;
+        }
+
+        GameObject imported = null;
+        Exception importError = null;
+
+        yield return AsyncStoneObjImporter.Load(
+            stone.ObjFullPath,
+            stone.MtlFullPath,
+            go => imported = go,
+            ex => importError = ex,
+            onProgress);
+
+        if (importError != null || imported == null)
+        {
+            Exception error = importError ?? new Exception("异步 OBJ 导入器返回空对象");
+            LogErr($"异步加载失败 stoneId={stone.Id} name={stone.Name}：{error.Message}");
+            onError?.Invoke(error);
+            onDone?.Invoke(null);
+            yield break;
+        }
+
+        imported.name = Path.GetFileNameWithoutExtension(stone.ObjFullPath);
+        Transform library = GetOrCreateRuntimeLibraryRoot();
+        if (library != null)
+        {
+            imported.transform.SetParent(library, false);
+            imported.transform.localPosition = Vector3.zero;
+            imported.transform.localRotation = Quaternion.identity;
+            imported.transform.localScale = Vector3.one;
+        }
+
+        stone.Prefab = imported;
+        onProgress?.Invoke(1f, "石件加载完成");
+        onDone?.Invoke(imported);
     }
 
    
