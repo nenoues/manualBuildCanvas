@@ -1,181 +1,130 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.EventSystems;
-using UnityEngine.UI;
-using TMPro;
 
 public partial class InteractionPlacementController
 {
     private void SaveSnapshotNow(string status, PlacementItemData newRecord = null)
     {
-        if (_persistence == null || _logService == null)
+        if (_pageProgressIoBusy)
         {
-            SetStatusBase(status + " (缺少持久化或日志组件).");
+            SetStatusBase("页面归安进度正在处理中,请稍候.");
             return;
         }
 
-        string oldTimestamp = _activeProgressVersionTimestamp;
         string remark = string.IsNullOrWhiteSpace(_activeProgressRemark)
             ? "自动保存进度"
             : _activeProgressRemark;
-
-        string newTimestamp = _persistence.CreateVersionTimestamp();
-
-        if (newRecord != null)
+        if (!TryBuildPageSnapshot(
+                remark,
+                "Auto",
+                out PagePlacementSnapshot snapshot,
+                out List<PlacementItemData> records,
+                out Dictionary<string, GameObject> recognized,
+                out string error))
         {
-            string recordTimestamp = string.IsNullOrWhiteSpace(oldTimestamp) ? newTimestamp : oldTimestamp;
-            _persistence.SaveRecord(newRecord, recordTimestamp);
-        }
-
-        var snapshot = BuildCurrentSnapshot(newTimestamp, remark);
-
-        var info = _persistence.SaveSnapshotVersion(
-            snapshot,
-            newTimestamp,
-            remark,
-            sourceRecordsTimestamp: oldTimestamp,
-            replaceTimestamp: oldTimestamp,
-            removeReplacedVersion: !string.IsNullOrWhiteSpace(oldTimestamp));
-
-        _activeProgressVersionTimestamp = info.timestamp;
-        _activeProgressRemark = info.remark;
-
-        SetStatusBase(status);
-        RefreshProgressVersionListPanelIfOpen();
-    }
-
-    private PlacementSnapshot BuildCurrentSnapshot(string timestamp, string remark)
-    {
-        return new PlacementSnapshot
-        {
-            remark = remark ?? "",
-            versionTimestamp = timestamp ?? "",
-            savedAtUnixMs = DateTimeOffset.Now.ToUnixTimeMilliseconds(),
-            baseRootPosition = _baseRootPos,
-            baseRootRotationEuler = _baseRootRot.eulerAngles,
-            baseRootScale = _baseRootScale,
-            items = new List<PlacementItemData>(_logService.PlacedItems)
-        };
-    }
-
-    private void SaveManualSnapshotWithRemark(string remark)
-    {
-        if (_persistence == null || _logService == null)
-        {
-            SetStatusBase("归安进程保存失败(缺少持久化或日志组件).");
+            SetStatusBase(string.IsNullOrWhiteSpace(error) ? "页面归安进度保存失败." : error);
             return;
         }
 
-        remark = string.IsNullOrWhiteSpace(remark)
-            ? $"手动保存 {DateTime.Now:yyyyMMdd_HHmmss}"
-            : remark.Trim();
-
-        string timestamp = _persistence.CreateVersionTimestamp();
-        var snapshot = BuildCurrentSnapshot(timestamp, remark);
-
-        var info = _persistence.SaveSnapshotVersion(
-            snapshot,
-            timestamp,
-            remark,
-            sourceRecordsTimestamp: _activeProgressVersionTimestamp,
-            replaceTimestamp: null,
-            removeReplacedVersion: false);
-
+        PagePlacementVersionInfo info;
+        try
+        {
+            info = GetPageProgressStorage().Save(snapshot, records);
+        }
+        catch (Exception ex)
+        {
+            Debug.LogError("[页面归安进度]自动保存失败,异常信息:" + ex);
+            SetStatusBase("页面归安进度保存失败:" + ex.Message);
+            return;
+        }
         _activeProgressVersionTimestamp = info.timestamp;
         _activeProgressRemark = info.remark;
+        _activeProgressVersionByPage[info.pageIndex] = info.timestamp;
+        _activeProgressRemarkByPage[info.pageIndex] = info.remark;
+        SyncPageProgressRuntimeState(records, recognized);
+        SetStatusBase(status + "版本:" + FormatProgressTimestampForDisplay(info.timestamp));
+        RefreshProgressVersionListPanelIfOpen();
+    }
 
+    private void SaveManualSnapshotWithRemark(int pageIndex, string remark)
+    {
+        if (_pageProgressIoBusy)
+        {
+            SetStatusBase("页面归安进度正在处理中,请稍候.");
+            return;
+        }
+
+        string normalizedRemark = string.IsNullOrWhiteSpace(remark)
+            ? "手动保存 " + DateTime.Now.ToString("yyyyMMdd_HHmmss")
+            : remark.Trim();
+        if (!TryBuildPageSnapshot(
+                pageIndex,
+                normalizedRemark,
+                "Manual",
+                out PagePlacementSnapshot snapshot,
+                out List<PlacementItemData> records,
+                out Dictionary<string, GameObject> recognized,
+                out string error))
+        {
+            SetStatusBase(string.IsNullOrWhiteSpace(error) ? "页面归安进度保存失败." : error);
+            return;
+        }
+
+        PagePlacementVersionInfo info;
+        try
+        {
+            info = GetPageProgressStorage().Save(snapshot, records);
+        }
+        catch (Exception ex)
+        {
+            Debug.LogError("[页面归安进度]手动保存失败,异常信息:" + ex);
+            SetStatusBase("页面归安进度保存失败:" + ex.Message);
+            return;
+        }
+        _activeProgressVersionByPage[pageIndex] = info.timestamp;
+        _activeProgressRemarkByPage[pageIndex] = info.remark;
+        if (pageIndex == ResolveProgressPageIndex())
+        {
+            _activeProgressVersionTimestamp = info.timestamp;
+            _activeProgressRemark = info.remark;
+            SyncPageProgressRuntimeState(records, recognized);
+        }
         DestroySaveRemarkPanel();
-        SetStatusBase($"归安进程已保存:{info.snapshotFileName},备注:{info.remark}");
+        SetStatusBase("页面" + pageIndex + "归安进度已保存,版本:" + FormatProgressTimestampForDisplay(info.timestamp) + ",备注:" + info.remark);
         RefreshProgressVersionListPanelIfOpen();
     }
 
     private void LoadSnapshotNow(string versionTimestamp = null)
     {
-
-        SetPlacedVisibility(true); // ✅点击“恢复归安进程”后强制显示已归安件
-
-        if (_persistence == null)
-        {
-            SetStatusBase("缺少 PlacementPersistenceService.");
-            return;
-        }
-
-        if (!_persistence.TryLoadSnapshotVersion(versionTimestamp, out var snapshot, out var versionInfo))
-        {
-            SetStatusBase("未找到可恢复的归安进度.");
-            return;
-        }
-
-
-        _progressResumedExplicitly = true;
-        ClearOverwriteGuard();
-        ApplyBaseFrameFromSnapshot(snapshot);
-
-        foreach (var kv in spawnedById)
-            if (kv.Value != null) Destroy(kv.Value);
-        spawnedById.Clear();
-
-        if (snapshot.items != null)
-        {
-            foreach (var data in snapshot.items)
-            {
-                var stone = Stones.Find(s => s != null && s.Id == data.stoneId);
-                if (stone == null)
-                {
-                    Debug.LogWarning($"[LoadSnapshot] 找不到 stoneId={data.stoneId} 的 StoneInfo,跳过.");
-                    continue;
-                }
-
-                if (stone.Prefab == null)
-                {
-                    var loader = GetStoneLoader();
-                    if (loader == null || loader.EnsurePrefabLoaded(stone) == null)
-                    {
-                        Debug.LogWarning($"[LoadSnapshot] stoneId={data.stoneId} Prefab为空且加载失败,跳过.");
-                        continue;
-                    }
-                }
-
-
-                Transform parent = keepPlacedUnderModelRoot && modelRootObject != null ? modelRootObject : null;
-                var go = Instantiate(stone.Prefab, parent);
-                go.name = data.id;
-
-                if (parent != null)
-                {
-                    go.transform.localPosition = data.localPosition;
-                    go.transform.localRotation = Quaternion.Euler(data.localRotationEuler);
-                }
-                else
-                {
-                    go.transform.position = data.worldPosition;
-                    go.transform.rotation = Quaternion.Euler(data.worldRotationEuler);
-                }
-
-                ApplyLayerRecursive(go.transform, LayerMask.NameToLayer(stoneLayerName));
-                EnsureStoneMeshColliders(go);
-                go.SetActive(_placedVisible);
-
-                spawnedById[data.id] = go;
-            }
-        }
-
-        _logService?.SetPlacedItemsFromSnapshot(snapshot.items);
-
-        _stoneChooseArmed = false;
-        _hasSelectedPoint = false;
-        _currentStone = null;
-        ClearRepeatUseConfirm();
-        _activeProgressVersionTimestamp = versionInfo != null ? versionInfo.timestamp : snapshot.versionTimestamp;
-        _activeProgressRemark = snapshot.remark ?? "";
-
-        SetState(PlacementState.Placed);
-        BuildStoneList();
-        UpdateUI();
-        DestroyProgressVersionListPanel();
-        SetStatusBase($"已恢复归安进程:{versionInfo?.snapshotFileName ?? snapshot.versionTimestamp}.件数={snapshot.items?.Count ?? 0},备注:{_activeProgressRemark}");
+        LoadSnapshotNow(ResolveProgressPageIndex(), versionTimestamp);
     }
 
+    private void LoadSnapshotNow(int pageIndex, string versionTimestamp)
+    {
+        if (_pageProgressIoBusy)
+        {
+            SetStatusBase("页面归安进度正在处理中,请稍候.");
+            return;
+        }
+
+        if (pageIndex == ResolveProgressPageIndex()) SetPlacedVisibility(true);
+        StartCoroutine(RestorePageVersionCoroutine(pageIndex, versionTimestamp));
+    }
+
+    private void SyncPageProgressRuntimeState(
+        List<PlacementItemData> records,
+        Dictionary<string, GameObject> recognized)
+    {
+        spawnedById.Clear();
+        if (recognized != null)
+        {
+            foreach (KeyValuePair<string, GameObject> pair in recognized)
+            {
+                if (pair.Value != null) spawnedById[pair.Key] = pair.Value;
+            }
+        }
+        BuildStoneList();
+        UpdateUI();
+    }
 }

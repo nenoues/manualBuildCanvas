@@ -1,15 +1,15 @@
-﻿// InteractionPlacementController_MeshSuspectTint_V2.cs
-// 可直接替换版本：回到“MeshCollider 为主”的重叠检测。
-// - 优先精判：当两侧 Collider 组合支持时，用 Physics.ComputePenetration
-// - 无法精判：非凸 MeshCollider vs 非凸 MeshCollider 时，用 Bounds 相交作为“疑似重叠”
-// - 一律二次确认：检测到（含疑似）重叠时，第一次点【确认归安】提示，第二次才允许强制归安
-// - 提示方式：预览石件表面变红（OverlapTintHighlighter）；未重叠恢复正常
-// - 状态栏文案按需求：
-//   重叠：检测到石件重叠，【确认归安】需要再次确认
-//   未重叠：未检测到石件重叠
+// InteractionPlacementController_MeshSuspectTint_V2.cs
+// 可直接替换版本:回到"MeshCollider 为主"的重叠检测.
+// - 优先精判:当两侧 Collider 组合支持时,用 Physics.ComputePenetration
+// - 无法精判:非凸 MeshCollider vs 非凸 MeshCollider 时,用 Bounds 相交作为"疑似重叠"
+// - 一律二次确认:检测到(含疑似)重叠时,第一次点[确认归安]提示,第二次才允许强制归安
+// - 提示方式:预览石件表面变红(OverlapTintHighlighter);未重叠恢复正常
+// - 状态栏文案按需求:
+//   重叠:检测到石件重叠,[确认归安]需要再次确认
+//   未重叠:未检测到石件重叠
 //
-// 依赖：OverlapTintHighlighter.cs（已在你工程中）
-// 备注：本脚本保留你之前的“路线2 选点、键盘操控、Undo/Redo、快照保存/加载”等结构（按常见字段命名）。
+// 依赖:OverlapTintHighlighter.cs(已在你工程中)
+// 备注:本脚本保留你之前的"路线2 选点,键盘操控,Undo/Redo,快照保存/加载"等结构(按常见字段命名).
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -29,12 +29,12 @@ public partial class InteractionPlacementController : MonoBehaviour
     public Transform modelRootObject;      // ModelContainer
     public Camera modelCamera;
 
-    [Header("ModelDisplay(RawImage)")]
+    [Header("模型显示图像")]
     public RectTransform modelDisplayRect;
     public Canvas rootCanvas;
     public LayerMask modelRaycastMask;
 
-    [Header("输入(路线2/Viewport)")]
+    [Header("模型视口输入")]
     public float clickThresholdPixels = 10f;
     public bool ignorePointerOverUI = true;
 
@@ -42,21 +42,21 @@ public partial class InteractionPlacementController : MonoBehaviour
     public Transform placementLocationMarker;
 
     [Header("石件配置(运行时填充)")]
-    [Tooltip("该列表由运行时 OBJ 导入/加载逻辑填充;不要在 Inspector 手动配置.")]
+    [Tooltip("该列表由运行时模型导入和加载逻辑填充;不要在检查器中手动配置.")]
     [HideInInspector]
     public List<StoneInfo> Stones = new List<StoneInfo>();
 
-    [Header("UI 文本")]
+    [Header("界面文本")]
     public TMP_Text txtStatus;
     public TMP_Text txtCoord;
     public TMP_Text txtRotation;
     public TMP_Text txtControls; // 操作提示栏(键位说明)
 
     [Header("操作提示显示")]
-    [Tooltip("是否在独立的操作提示栏里显示键位说明(不写入状态栏)")]
+    [Tooltip("是否在独立的操作提示栏里显示键位说明(不写入状态栏).")]
     public bool showControlsHint = true;
 
-    [Tooltip("仅在预览操控时显示操作提示;关闭则一直显示(只要 txtControls 有绑定)")]
+    [Tooltip("仅在预览操控时显示操作提示;关闭后将一直显示.")]
     public bool showControlsOnlyDuringPreview = true;
 
     [Header("右侧列表")]
@@ -76,16 +76,35 @@ public partial class InteractionPlacementController : MonoBehaviour
     public Button btnSaveProgress;
     public Button btnLoadProgress;
 
-    [Header("归安进度版本UI(运行时生成)")]
+    [Header("归安进度版本界面(运行时生成)")]
+    [InspectorName("运行时界面字体")]
     [SerializeField] private TMP_FontAsset runtimeGeneratedUiFont;
+    [InspectorName("版本列表面板尺寸")]
     [SerializeField] private Vector2 progressVersionPanelSize = new Vector2(560f, 360f);
+    [InspectorName("备注输入面板尺寸")]
     [SerializeField] private Vector2 progressRemarkPanelSize = new Vector2(520f, 170f);
+    [InspectorName("面板边距")]
     [SerializeField] private float progressPanelMargin = 8f;
+
+    [Header("页面级全局归安保存")]
+    [Tooltip("用于解析页面名称及当前交互归安控制器所属的页面序号.")]
+    [InspectorName("页面管理器")]
+    [SerializeField] private UIPageManager pageManager;
+    [Tooltip("按页面配置保存和恢复层级.页面序号对应页面管理器中页面列表的下标.")]
+    [InspectorName("页面归安配置列表")]
+    [SerializeField] private List<PageProgressRootBinding> pageProgressRoots = new List<PageProgressRootBinding>
+    {
+        new PageProgressRootBinding { pageIndex = 3 }
+    };
+    [InspectorName("归安记录根目录")]
+    [SerializeField] private string pagePlacementRecordsRoot = @"E:\Stone_components\StonePlacementRecords";
+    [InspectorName("格式化记录文件")]
+    [SerializeField] private bool pageProgressPrettyJson = true;
 
     [Header("图层")]
     public string stoneLayerName = "Model";
 
-    [Header("MeshCollider(自动补齐)")]
+    [Header("网格碰撞体(自动补齐)")]
     public bool autoAddMeshCollidersToStones = true;
     public bool stoneMeshColliderConvex = false;
     public bool skipAutoAddIfAnyColliderExists = true;
@@ -110,40 +129,40 @@ public partial class InteractionPlacementController : MonoBehaviour
     private float _uiSpeedMultiplier = 1f;         // 来自滑条的倍率
     private bool _speedUIHooked = false;
 
-    [Header("重叠检测(Mesh为主,疑似提醒)")]
+    [Header("重叠检测(以网格为主,疑似时提醒)")]
     public bool enableLiveOverlapCheck = true;
 
-    [Tooltip("检测间隔(秒).越小越实时,但更耗.")]
+    [Tooltip("检测间隔,单位为秒.数值越小越实时,但消耗越高.")]
     public float overlapCheckInterval = 0.08f;
 
-    [Tooltip("只在预览发生移动/旋转时检查")]
+    [Tooltip("只在预览发生移动或旋转时检查.")]
     public bool overlapCheckOnlyWhenMoved = true;
 
 
     public float overlapMoveEps = 0.0005f;
     public float overlapRotDegEps = 0.1f;
 
-    [Tooltip("ComputePenetration 判定的最小穿透距离(容差).")]
+    [Tooltip("穿透检测判定的最小穿透距离,也就是检测容差.")]
     public float overlapMinPenetration = 0.0001f;
 
-    [Tooltip("检测到重叠/疑似重叠时:第一次确认仅提示,第二次确认才允许强制归安")]
+    [Tooltip("检测到重叠或疑似重叠时:第一次确认只提示,第二次确认才允许强制归安.")]
     public bool requireSecondConfirmWhenOverlap = true;
 
     [Header("重叠时表面变色")]
     public bool overlapTintPreview = true;
     public Color overlapTintColor = Color.red;
 
-    [Header("归安后是否保持挂在 modelRoot 下")]
+    [Header("归安后是否保持在主模型根节点下")]
     public bool keepPlacedUnderModelRoot = true;
 
     [Header("返回主界面时隐藏已归安石件")]
-    [Tooltip("当该页面被隐藏/禁用时,隐藏已归安石件(不撤销记录)")]
+    [Tooltip("当该页面被隐藏或禁用时,隐藏已归安石件,但不撤销记录.")]
     public bool hidePlacedOnLeave = true;
 
-    [Tooltip("当该页面重新可见时,显示已归安石件")]
+    [Tooltip("当该页面重新可见时,显示已归安石件.")]
     public bool showPlacedOnEnter = true;
 
-    [Tooltip("如果页面不是 Disable,而是 CanvasGroup.alpha=0 等方式隐藏,也自动触发隐藏/恢复")]
+    [Tooltip("如果页面通过画布组透明度等方式隐藏,也自动触发隐藏或恢复.")]
     public bool autoHideWhenInvisible = true;
 
     // =========================
@@ -158,7 +177,7 @@ public partial class InteractionPlacementController : MonoBehaviour
 
     private bool _hasSelectedPoint;
 
-    // 只有点击了[石件选择]按钮后，才允许从右侧列表真正选石件
+    // 只有点击了[石件选择]按钮后,才允许从右侧列表真正选石件
     private bool _stoneChooseArmed = false;
     private string _repeatUseConfirmStoneId;
 
@@ -171,9 +190,16 @@ public partial class InteractionPlacementController : MonoBehaviour
     private string _activeProgressVersionTimestamp;
     private string _activeProgressRemark;
     private GameObject _progressVersionListPanel;
+    private bool _progressPanelIsSaveMode;
     private GameObject _saveRemarkPanel;
     private TMP_InputField _saveRemarkInput;
     private const string RuntimeGeneratedUiFontGuid = "cdf58204525877b42ba7aaaad11a269f";
+    private PagePlacementProgressStorage _pageProgressStorage;
+    private string _pageProgressStorageRoot;
+    private int _resolvedProgressPageIndex = -1;
+    private bool _pageProgressIoBusy;
+    private readonly Dictionary<int, string> _activeProgressVersionByPage = new Dictionary<int, string>();
+    private readonly Dictionary<int, string> _activeProgressRemarkByPage = new Dictionary<int, string>();
 
     // =========================
     // Overwrite guard: prevent accidental overwrite when snapshot exists on disk.
@@ -184,7 +210,7 @@ public partial class InteractionPlacementController : MonoBehaviour
     private readonly Dictionary<string, GameObject> spawnedById = new();
 
     // =========================
-    // 点选撤销/恢复（已归安石件）
+    // 点选撤销/恢复(已归安石件)
     // =========================
     private bool _pickPlacedToUndoMode = false;
 
@@ -195,7 +221,7 @@ public partial class InteractionPlacementController : MonoBehaviour
         public PickedUndoEntry(PlacementItemData d, int i) { data = d; index = i; }
     }
 
-    // 点选撤销产生的“可恢复”栈（LIFO：最后一次点选撤销，最先恢复）
+    // 点选撤销产生的"可恢复"栈(LIFO:最后一次点选撤销,最先恢复)
     private readonly Stack<PickedUndoEntry> _pickedUndoStack = new();
 
     private bool _placedVisible = true;
@@ -214,7 +240,7 @@ public partial class InteractionPlacementController : MonoBehaviour
     private Vector3 _overlapArmedLocalPos;
     private Quaternion _overlapArmedLocalRot;
 
-    // Base World（用于你底栏 world 显示稳定）
+    // Base World(用于你底栏 world 显示稳定)
     private bool _hasBaseFrame;
     private Vector3 _baseRootPos;
     private Quaternion _baseRootRot;
@@ -242,7 +268,7 @@ public partial class InteractionPlacementController : MonoBehaviour
 
         BuildStoneList();
         SetState(PlacementState.Idle);
-        SetStatusBase("准备就绪. 请先点击[位置选择].");
+        SetStatusBase("准备就绪.请先点击[位置选择].");
         RefreshControlsHintUI();
         HookSpeedUIIfNeeded();
     }
@@ -254,7 +280,7 @@ public partial class InteractionPlacementController : MonoBehaviour
             // 在启用时查找 StoneLoader 脚本
             stoneLoader = FindObjectOfType<StoneLoader>();
         }
-        // 进入页面时：强制右侧回到列表模式，避免速度面板残留；并清理“石件选择门禁/选点”残留状态
+        // 进入页面时:强制右侧回到列表模式,避免速度面板残留;并清理"石件选择门禁/选点"残留状态
         RestoreRightPanelToList();
 
         _stoneChooseArmed = false;
@@ -283,13 +309,13 @@ public partial class InteractionPlacementController : MonoBehaviour
     // 加载所有石件模型并更新列表
     public void RefreshStonesFromExternal()
     {
-        // 兜底：stoneLoader 没拖引用就自动找
+        // 兜底:stoneLoader 没拖引用就自动找
         if (stoneLoader == null)
             stoneLoader = FindObjectOfType<StoneLoader>();
 
         if (stoneLoader == null)
         {
-            Debug.LogError("RefreshStonesFromExternal: 找不到 StoneLoader(请确保场景里有挂载 StoneLoader 的物体)");
+            Debug.LogError("[交互归安]找不到石件加载器,请确保场景中已经挂载石件加载器组件.");
             return;
         }
 
@@ -315,7 +341,7 @@ public partial class InteractionPlacementController : MonoBehaviour
 
         if (loadError != null)
         {
-            SetStatusBase("石件数据库读取失败: " + loadError.Message);
+            SetStatusBase("石件数据库读取失败:" + loadError.Message);
             yield break;
         }
 
@@ -324,7 +350,7 @@ public partial class InteractionPlacementController : MonoBehaviour
 
         BuildStoneList();
         SetStatusBase(Stones.Count > 0
-            ? $"石件列表加载完成,共 {Stones.Count} 件."
+            ? $"石件列表加载完成,共{Stones.Count}件."
             : "石件列表为空,请检查数据库和模型路径.");
     }
 
@@ -359,10 +385,10 @@ public partial class InteractionPlacementController : MonoBehaviour
     {
         RestoreRightPanelToList();
 
-        // ① 先解除速度面板事件订阅，避免下次启用时重复订阅/泄漏
+        // ① 先解除速度面板事件订阅,避免下次启用时重复订阅/泄漏
         UnhookSpeedUI();
 
-        // ✅离开时退出“点选撤销”模式
+        // ✅离开时退出"点选撤销"模式
         _pickPlacedToUndoMode = false;
         ClearRepeatUseConfirm();
         DestroyProgressVersionListPanel();
@@ -403,17 +429,17 @@ public partial class InteractionPlacementController : MonoBehaviour
         if (_preparedForLeave) return;
         _preparedForLeave = true;
 
-        // 取消预览，避免带到主界面
+        // 取消预览,避免带到主界面
         CancelPreviewInternal();
         _cameraControlOverride?.Deactivate();
 
-        // 隐藏已归安（不撤销记录）
+        // 隐藏已归安(不撤销记录)
         SetPlacedVisibility(false);
 
         RefreshControlsHintUI();
     }
 
-    // 如果页面切换系统能在“离开时”调用一个事件，可直接绑定这个
+    // 如果页面切换系统能在"离开时"调用一个事件,可直接绑定这个
     public void UI_OnLeavePage()
     {
         RestoreRightPanelToList();
@@ -424,7 +450,7 @@ public partial class InteractionPlacementController : MonoBehaviour
         ClearRepeatUseConfirm();
         DestroyProgressVersionListPanel();
         DestroySaveRemarkPanel();
-        // ✅离开页面时退出“点选撤销”模式，并恢复右侧列表（防残留）
+        // ✅离开页面时退出"点选撤销"模式,并恢复右侧列表(防残留)
         _pickPlacedToUndoMode = false;
         RestoreRightPanelAfterConfirm();
         _cameraControlOverride?.Deactivate();
@@ -458,7 +484,7 @@ public partial class InteractionPlacementController : MonoBehaviour
                 if (_state == PlacementState.ChoosingPosition)
                     TryPickPosition(upPos);
 
-                // ✅点选撤销模式：点击已归安石件进行撤销
+                // ✅点选撤销模式:点击已归安石件进行撤销
                 else if (_pickPlacedToUndoMode && _state == PlacementState.Placed)
                     TryPickPlacedStone(upPos);
             }
@@ -503,28 +529,25 @@ public partial class InteractionPlacementController : MonoBehaviour
     private bool HasAnySnapshotOnDisk(out int count)
     {
         count = 0;
-        if (_persistence == null) return false;
-        var versions = _persistence.GetProgressVersions(migrateLegacy: true);
+        var versions = GetPageProgressStorage().GetVersions(ResolveProgressPageIndex());
         count = versions != null ? versions.Count : 0;
         return count > 0;
     }
 
-    private bool TryGetLatestProgressVersion(out PlacementProgressVersionInfo version)
+    private bool TryGetLatestProgressVersion(out PagePlacementVersionInfo version)
     {
         version = null;
-        if (_persistence == null) return false;
-
-        var versions = _persistence.GetProgressVersions(migrateLegacy: true);
+        var versions = GetPageProgressStorage().GetVersions(ResolveProgressPageIndex());
         if (versions == null || versions.Count == 0) return false;
 
         version = versions[0];
         return version != null;
     }
 
-    // 进入二级页面时的引导提示：有进度 -> 提示恢复；无进度 -> 提示选点
+    // 进入二级页面时的引导提示:有进度 -> 提示恢复;无进度 -> 提示选点
     private void ShowEnterHint()
     {
-        // 如果已经在预览/已选点流程里，就别覆盖提示
+        // 如果已经在预览/已选点流程里,就别覆盖提示
         if (_previewInstance != null) return;
         if (_hasSelectedPoint) return;
 
@@ -533,15 +556,15 @@ public partial class InteractionPlacementController : MonoBehaviour
 
         if (hasInMemory || hasDisk)
         {
-            // 统一引导：优先提示恢复（避免用户误以为要从头开始）
+            // 统一引导:优先提示恢复(避免用户误以为要从头开始)
             if (hasDisk)
-                SetStatusBase($"已检测到最新进度:{latestVersion.snapshotFileName},备注:{latestVersion.remark}");
+                SetStatusBase($"已检测到最新进度:版本{FormatProgressTimestampForDisplay(latestVersion.timestamp)},备注:{latestVersion.remark}");
             else
-                SetStatusBase("检测到已有归安石件,请点击[恢复进度]继续.若要重新开始再点[位置选择].");
+                SetStatusBase("检测到已有归安石件,请点击[恢复进度]继续.若要重新开始,请点击[位置选择].");
         }
         else
         {
-            SetStatusBase("准备就绪,请点击[位置选择](Step1).");
+            SetStatusBase("准备就绪,请点击[位置选择],完成第一步.");
         }
     }
 
@@ -562,7 +585,7 @@ public partial class InteractionPlacementController : MonoBehaviour
         if (!_overwriteConfirmArmed)
         {
             _overwriteConfirmArmed = true;
-            SetStatusBase($"已检测到最新进度:{latestVersion.snapshotFileName},备注:{latestVersion.remark}.再次点击[位置选择]继续,或先点击[恢复归安进程].");
+            SetStatusBase($"已检测到最新进度:版本{FormatProgressTimestampForDisplay(latestVersion.timestamp)},备注:{latestVersion.remark}.再次点击[位置选择]继续,或先点击[恢复归安进程].");
             return true;
         }
 
@@ -588,7 +611,7 @@ public partial class InteractionPlacementController : MonoBehaviour
         _hasSelectedPoint = false;
 
         SetState(PlacementState.ChoosingPosition);
-        SetStatusBase("Step1: 请在主模型画面上点击选择位置.");
+        SetStatusBase("第一步:请在主模型画面上点击选择位置.");
     }
 
     public void UI_BeginChooseStone()
@@ -598,7 +621,7 @@ public partial class InteractionPlacementController : MonoBehaviour
         SetPlacedVisibility(true);
         if (!_hasSelectedPoint)
         {
-            SetStatusBase("请先完成 Step1: 位置选择.");
+            SetStatusBase("请先完成第一步:位置选择.");
             return;
         }
 
@@ -606,7 +629,7 @@ public partial class InteractionPlacementController : MonoBehaviour
         _stoneChooseArmed = true;
         CancelPreviewInternal();
         SetState(PlacementState.ChoosingStone);
-        SetStatusBase("Step2: 请从右侧列表选择石件.");
+        SetStatusBase("第二步:请从右侧列表选择石件.");
     }
 
     public void UI_ConfirmPlacement()
@@ -614,25 +637,25 @@ public partial class InteractionPlacementController : MonoBehaviour
         ClearOverwriteGuard();
         ConfirmPlacement();
 
-        // 只有真正确认成功时（ConfirmPlacement 内部 SetState(Placed)）才恢复右侧列表
+        // 只有真正确认成功时(ConfirmPlacement 内部 SetState(Placed))才恢复右侧列表
         if (_state == PlacementState.Placed)
             RestoreRightPanelAfterConfirm();
     }
 
     private void RestoreRightPanelAfterConfirm()
     {
-        // 归安确认成功后：右侧回到列表模式
+        // 归安确认成功后:右侧回到列表模式
         RestoreRightPanelToList();
     }
 
     // =========================
-    // 右侧面板：由 Controller 统一控制“何时显示速度面板”
-    // 规则：只有在成功选中石件并进入预览操控(PreviewManipulating)后才显示
+    // 右侧面板:由 Controller 统一控制"何时显示速度面板"
+    // 规则:只有在成功选中石件并进入预览操控(PreviewManipulating)后才显示
     // =========================
-    [Header("右侧速度面板显示控制(Controller统一管理)")]
+    [Header("右侧速度面板显示控制(由控制器统一管理)")]
     [SerializeField] private string rightSpeedPanelName = "SpeedControlPanel";
 
-    [Tooltip("显示速度面板时是否禁用 ScrollRect(避免滚动抢输入)")]
+    [Tooltip("显示速度面板时是否禁用滚动区域,避免滚动操作抢占输入.")]
     [SerializeField] private bool disableScrollRectWhenSpeedPanelShown = true;
 
     private void ShowRightSpeedPanel()
@@ -652,10 +675,10 @@ public partial class InteractionPlacementController : MonoBehaviour
         if (scrollRect.content != null)
             scrollRect.content.gameObject.SetActive(false);
 
-        // 2) 显示速度面板（Viewport 下与 Content 同级）
+        // 2) 显示速度面板(Viewport 下与 Content 同级)
         Transform speedPanelTr = viewport.Find(rightSpeedPanelName);
 
-        // 兜底：按组件找（避免命名/层级微调导致找不到）
+        // 兜底:按组件找(避免命名/层级微调导致找不到)
         if (speedPanelTr == null)
         {
             var sp = viewport.GetComponentInChildren<SpeedControlPanelUI>(true);
@@ -668,14 +691,14 @@ public partial class InteractionPlacementController : MonoBehaviour
             speedPanelTr.SetAsLastSibling();
         }
 
-        // 3) 可选：禁用滚动
+        // 3) 可选:禁用滚动
         if (disableScrollRectWhenSpeedPanelShown)
             scrollRect.enabled = false;
     }
 
     /// <summary>
-    /// 右侧回到列表模式：
-    /// - 显示 Content（列表）
+    /// 右侧回到列表模式:
+    /// - 显示 Content(列表)
     /// - 隐藏 SpeedControlPanel
     /// - 恢复 ScrollRect.enabled
     /// </summary>
@@ -732,15 +755,15 @@ public partial class InteractionPlacementController : MonoBehaviour
         SetStatusBase("已取消当前归安预览.");
     }
 
-    // 【撤销已归安石件】按钮：改为“点选撤销”逻辑（进入/退出点选模式）
+    // [撤销已归安石件]按钮:改为"点选撤销"逻辑(进入/退出点选模式)
     public void UI_Undo()
     {
         ClearOverwriteGuard();
         ClearRepeatUseConfirm();
-        // 仅在已归安状态允许点选撤销（避免在预览/选点阶段误触）
+        // 仅在已归安状态允许点选撤销(避免在预览/选点阶段误触)
         if (_state != PlacementState.Placed)
         {
-            SetStatusBase("点选撤销仅在[已归安]状态可用.请先完成归安确认.");
+            SetStatusBase("点选撤销只在[已归安]状态可用.请先完成归安确认.");
             return;
         }
 
@@ -757,7 +780,7 @@ public partial class InteractionPlacementController : MonoBehaviour
             : "已退出点选撤销模式.");
     }
 
-    // 【恢复已撤销石件】按钮：改为“恢复上一步点选撤销”
+    // [恢复已撤销石件]按钮:改为"恢复上一步点选撤销"
     public void UI_Redo() => RedoPickedUndo();
 
     public void UI_SaveProgress()
@@ -765,7 +788,7 @@ public partial class InteractionPlacementController : MonoBehaviour
         ClearOverwriteGuard();
         ClearRepeatUseConfirm();
         DestroyProgressVersionListPanel();
-        ShowSaveRemarkPanel();
+        ShowSavePageListPanel();
     }
 
     public void UI_LoadProgress()
@@ -800,23 +823,23 @@ private StoneLoader GetStoneLoader()
             return;
         }
 
-        // ✅硬门禁：必须先点击[石件选择](Step2)，才允许从右侧列表真正选石件
+        // ✅硬门禁:必须先点击[石件选择](Step2),才允许从右侧列表真正选石件
         if (!_stoneChooseArmed)
         {
-            SetStatusBase("请先点击[石件选择](Step2)后再从右侧列表选择石件.");
+            SetStatusBase("请先点击[石件选择]进入第二步,再从右侧列表选择石件.");
             return;
         }
 
-        // ✅状态门禁：非石件选择/预览阶段不允许选石件
+        // ✅状态门禁:非石件选择/预览阶段不允许选石件
         if (_state != PlacementState.ChoosingStone && _state != PlacementState.PreviewManipulating)
         {
-            SetStatusBase("当前不是石件选择状态,请先点击[石件选择](Step2).");
+            SetStatusBase("当前不是石件选择状态,请先点击[石件选择]进入第二步.");
             return;
         }
 
         if (!_hasSelectedPoint)
         {
-            SetStatusBase("请先选择位置(Step1).");
+            SetStatusBase("请先完成第一步:选择位置.");
             return;
         }
 
@@ -827,7 +850,7 @@ private StoneLoader GetStoneLoader()
             if (_repeatUseConfirmStoneId != stoneId)
             {
                 _repeatUseConfirmStoneId = stoneId;
-                SetStatusBase("该石件已归安过,如需重复使用请再次点击确认.");
+                SetStatusBase("该石件已经归安过.如需重复使用,请再次点击确认.");
                 return;
             }
 
@@ -840,13 +863,13 @@ private StoneLoader GetStoneLoader()
 
         _currentStone = stone;
 
-        // ✅关键：点到某个石件才加载 OBJ
+        // ✅关键:点到某个石件才加载 OBJ
         if (_currentStone != null && _currentStone.Prefab == null)
         {
             var loader = GetStoneLoader();
             if (loader == null)
             {
-                SetStatusBase("找不到 StoneLoader(请确保场景里有挂载 StoneLoader 的物体)");
+                SetStatusBase("找不到石件加载器,请确认场景中已经挂载石件加载器组件.");
                 return;
             }
 
@@ -869,7 +892,7 @@ private StoneLoader GetStoneLoader()
             (progress, stage) =>
             {
                 int percent = Mathf.RoundToInt(Mathf.Clamp01(progress) * 100f);
-                SetStatusBase($"{stage} {percent}%");
+                SetStatusBase($"{stage},进度:百分之{percent}");
             },
             error => loadError = error);
 
@@ -877,13 +900,13 @@ private StoneLoader GetStoneLoader()
 
         if (loadError != null || prefab == null)
         {
-            SetStatusBase("石件加载失败: " + (loadError?.Message ?? "未知错误"));
+            SetStatusBase("石件加载失败:" + (loadError?.Message ?? "未知错误"));
             yield break;
         }
 
         if (_currentStone != stone || !_stoneChooseArmed || !_hasSelectedPoint)
         {
-            SetStatusBase("石件已载入缓存,但当前选择流程已取消.");
+            SetStatusBase("石件已经载入缓存,但当前选择流程已经取消.");
             yield break;
         }
 
@@ -895,13 +918,13 @@ private StoneLoader GetStoneLoader()
         CreatePreviewAtSelectedPoint();
         if (_previewInstance == null)
         {
-            SetStatusBase("石件预览创建失败(请检查 Prefab 是否为空 / modelRootObject 是否设置).");
+            SetStatusBase("石件预览创建失败.请检查预制体和主模型根节点是否已经设置.");
             return;
         }
 
         EnablePreviewManipulation(true);
 
-        // ✅只有在“成功选中石件并进入预览操控”时，才显示右侧速度面板
+        // ✅只有在"成功选中石件并进入预览操控"时,才显示右侧速度面板
         ShowRightSpeedPanel();
 
         SetState(PlacementState.PreviewManipulating);
@@ -922,7 +945,7 @@ private StoneLoader GetStoneLoader()
 
         foreach (var stone in Stones)
         {
-            // 只跳过空对象，不跳过 Prefab=null
+            // 只跳过空对象,不跳过 Prefab=null
             if (stone == null) continue;
 
             var go = Instantiate(listItemPrefab, rightListRoot);
@@ -947,7 +970,7 @@ private StoneLoader GetStoneLoader()
                     speedControlUI = scroll.viewport.GetComponentInChildren<SpeedControlPanelUI>(true);
             }
 
-            // 3) 兜底：全场景找（包含 inactive）
+            // 3) 兜底:全场景找(包含 inactive)
             if (speedControlUI == null)
                 speedControlUI = FindObjectOfType<SpeedControlPanelUI>(true);
         }
@@ -957,7 +980,7 @@ private StoneLoader GetStoneLoader()
         speedControlUI.OnSpeedChanged += HandleSpeedChanged;
         _speedUIHooked = true;
 
-        // 初始化一次：让倍率立即生效
+        // 初始化一次:让倍率立即生效
         HandleSpeedChanged(speedControlUI.Speed01, speedControlUI.Multiplier);
     }
 
@@ -973,7 +996,7 @@ private StoneLoader GetStoneLoader()
     {
         _uiSpeedMultiplier = Mathf.Max(0f, multiplier);
 
-        // 如果正在预览操控中：立即刷新操控器速度（不等下一帧）
+        // 如果正在预览操控中:立即刷新操控器速度(不等下一帧)
         if (_previewManipulator != null && _state == PlacementState.PreviewManipulating)
             ApplyManipulatorSpeed(_previewManipulator);
     }
@@ -986,7 +1009,7 @@ private StoneLoader GetStoneLoader()
         // 状态栏
         if (txtStatus == null)
         {
-            // 优先按名字找：Status / status
+            // 优先按名字找:Status / status
             var all = GameObject.FindObjectsOfType<TMP_Text>(true);
             for (int i = 0; i < all.Length; i++)
             {
@@ -998,7 +1021,7 @@ private StoneLoader GetStoneLoader()
             }
         }
 
-        // 坐标栏（可选）
+        // 坐标栏(可选)
         if (txtCoord == null)
         {
             var all = GameObject.FindObjectsOfType<TMP_Text>(true);
@@ -1012,7 +1035,7 @@ private StoneLoader GetStoneLoader()
             }
         }
 
-        // 旋转栏（可选）
+        // 旋转栏(可选)
         if (txtRotation == null)
         {
             var all = GameObject.FindObjectsOfType<TMP_Text>(true);
@@ -1027,7 +1050,7 @@ private StoneLoader GetStoneLoader()
         }
 
 
-        // 操作提示栏（可选）
+        // 操作提示栏(可选)
         if (txtControls == null)
         {
             var all = GameObject.FindObjectsOfType<TMP_Text>(true);
@@ -1064,10 +1087,10 @@ private StoneLoader GetStoneLoader()
             go.SetActive(visible);
         }
 
-        // 预览件不属于已归安集合，这里不动预览
+        // 预览件不属于已归安集合,这里不动预览
     }
 
-    // 返回主界面（提供多个别名，便于 Unity 按钮事件继续工作）
+    // 返回主界面(提供多个别名,便于 Unity 按钮事件继续工作)
     public void UI_BackToHome() => BackToHome();
     public void UI_ReturnHome() => BackToHome();
     public void UI_BackToMain() => BackToHome();
@@ -1124,7 +1147,7 @@ private StoneLoader GetStoneLoader()
         if (btnConfirm != null) btnConfirm.interactable = (_previewInstance != null && _currentStone != null);
         if (btnCancelPreview != null) btnCancelPreview.interactable = (_previewInstance != null);
 
-        // ⚠️ 这两个按钮现在被你改成“点选撤销/恢复点选撤销”，不再使用 _logService 的 Undo/Redo 计数
+        // ⚠️ 这两个按钮现在被你改成"点选撤销/恢复点选撤销",不再使用 _logService 的 Undo/Redo 计数
         if (btnUndo != null) btnUndo.interactable = (_state == PlacementState.Placed && spawnedById.Count > 0);
         if (btnRedo != null) btnRedo.interactable = (_pickedUndoStack.Count > 0);
     }
@@ -1133,6 +1156,6 @@ private StoneLoader GetStoneLoader()
     {
         if (txtStatus == null) AutoBindUiRefsIfNeeded();
         if (txtStatus != null) txtStatus.text = msg ?? "";
-        else if (!string.IsNullOrEmpty(msg)) Debug.Log("[Placement] " + msg);
+        else if (!string.IsNullOrEmpty(msg)) Debug.Log("[交互归安]" + msg);
     }
 }

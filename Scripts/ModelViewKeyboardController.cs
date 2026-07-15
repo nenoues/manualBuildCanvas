@@ -12,10 +12,10 @@ public class ModelViewKeyboardController : MonoBehaviour
     public float pitchDegPerSec = 60f;   // 上下
     public bool invertPitch = false;
 
-    [Header("缩放(+/-)")]
+    [Header("缩放(加号键或减号键)")]
     public float zoomPerSec = 30f;
 
-    [Header("加速/减速")]
+    [Header("加速和减速")]
     public KeyCode fastKey = KeyCode.LeftShift;
     public KeyCode slowKey = KeyCode.LeftControl;
     public float fastMultiplier = 2f;

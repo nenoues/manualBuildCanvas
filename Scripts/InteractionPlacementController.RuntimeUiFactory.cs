@@ -8,6 +8,14 @@ using TMPro;
 
 public partial class InteractionPlacementController
 {
+    private static string FormatProgressTimestampForDisplay(string timestamp)
+    {
+        if (string.IsNullOrWhiteSpace(timestamp))
+            return "未知时间";
+
+        return timestamp.Trim();
+    }
+
     private RectTransform GetDynamicUiRoot()
     {
         Canvas canvas = rootCanvas != null ? rootCanvas : GetComponentInParent<Canvas>(true);
@@ -180,9 +188,12 @@ public partial class InteractionPlacementController
         rt.offsetMax = Vector2.zero;
     }
 
-    private void CreateVersionScrollList(RectTransform panel, Rect rect, List<PlacementProgressVersionInfo> versions)
+    private RectTransform CreateProgressScrollContent(
+        RectTransform panel,
+        Rect rect,
+        string objectName)
     {
-        var scrollGo = new GameObject("VersionScroll", typeof(RectTransform), typeof(ScrollRect));
+        var scrollGo = new GameObject(objectName, typeof(RectTransform), typeof(ScrollRect));
         scrollGo.transform.SetParent(panel, false);
         var scrollRt = scrollGo.GetComponent<RectTransform>();
         ApplyTopLeftRect(scrollRt, rect);
@@ -204,7 +215,7 @@ public partial class InteractionPlacementController
         content.anchorMax = new Vector2(1f, 1f);
         content.pivot = new Vector2(0.5f, 1f);
         content.anchoredPosition = Vector2.zero;
-        content.sizeDelta = new Vector2(0f, versions.Count * 54f);
+        content.sizeDelta = Vector2.zero;
 
         var layout = contentGo.GetComponent<VerticalLayoutGroup>();
         layout.padding = new RectOffset(6, 6, 6, 6);
@@ -224,9 +235,80 @@ public partial class InteractionPlacementController
         scroll.vertical = true;
         scroll.movementType = ScrollRect.MovementType.Clamped;
 
-        for (int i = 0; i < versions.Count; i++)
+        return content;
+    }
+
+    private void CreatePageSelectionScrollList(
+        RectTransform panel,
+        Rect rect,
+        List<PageProgressRootBinding> pages,
+        bool saveMode)
+    {
+        RectTransform content = CreateProgressScrollContent(panel, rect, "PageSelectionScroll");
+
+        for (int pageOffset = 0; pageOffset < pages.Count; pageOffset++)
         {
-            var version = versions[i];
+            PageProgressRootBinding binding = pages[pageOffset];
+            int pageIndex = binding.pageIndex;
+            List<PagePlacementVersionInfo> versions = GetPageProgressStorage().GetVersions(pageIndex);
+
+            var pageGo = new GameObject("Page_" + pageIndex, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button), typeof(LayoutElement));
+            pageGo.transform.SetParent(content, false);
+            var pageLayout = pageGo.GetComponent<LayoutElement>();
+            pageLayout.preferredHeight = 58f;
+            pageLayout.minHeight = 58f;
+
+            var pageImage = pageGo.GetComponent<Image>();
+            pageImage.color = new Color(0.18f, 0.25f, 0.31f, 1f);
+            var pageButton = pageGo.GetComponent<Button>();
+            pageButton.targetGraphic = pageImage;
+            pageButton.interactable = binding.scanRoot != null;
+            if (binding.scanRoot != null)
+            {
+                int selectedPage = pageIndex;
+                pageButton.onClick.AddListener(() => ShowPageProgressRecordsPanel(selectedPage, saveMode));
+            }
+
+            string pageName = ResolveProgressPageName(pageIndex);
+            string rootName = binding.scanRoot != null ? binding.scanRoot.name : "未配置扫描根节点";
+            string actionHint = binding.scanRoot != null
+                ? "归安记录:" + versions.Count + ",点击进入"
+                : "请先在检查器配置层级";
+            var pageText = CreateRuntimeText(
+                pageGo.GetComponent<RectTransform>(),
+                "Text",
+                "页面序号:" + pageIndex + ",页面名称:" + pageName + "\n层级:" + rootName + "," + actionHint,
+                16,
+                TextAlignmentOptions.Left,
+                new Rect(10, -5, progressVersionPanelSize.x - 54, 48));
+            pageText.enableWordWrapping = false;
+        }
+    }
+
+    private void CreatePageRecordScrollList(
+        RectTransform panel,
+        Rect rect,
+        PageProgressRootBinding binding,
+        bool saveMode)
+    {
+        RectTransform content = CreateProgressScrollContent(panel, rect, "PageRecordScroll");
+        int pageIndex = binding.pageIndex;
+        List<PagePlacementVersionInfo> versions = GetPageProgressStorage().GetVersions(pageIndex);
+
+        if (versions.Count == 0)
+        {
+            var emptyGo = new GameObject("Empty", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(LayoutElement));
+            emptyGo.transform.SetParent(content, false);
+            emptyGo.GetComponent<LayoutElement>().preferredHeight = 42f;
+            emptyGo.GetComponent<Image>().color = new Color(0.10f, 0.10f, 0.10f, 1f);
+            CreateRuntimeText(emptyGo.GetComponent<RectTransform>(), "Text", "暂无归安记录", 15,
+                TextAlignmentOptions.Left, new Rect(10, -6, progressVersionPanelSize.x - 54, 30));
+            return;
+        }
+
+        for (int versionOffset = 0; versionOffset < versions.Count; versionOffset++)
+        {
+            PagePlacementVersionInfo version = versions[versionOffset];
             var itemGo = new GameObject("VersionItem", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button), typeof(LayoutElement));
             itemGo.transform.SetParent(content, false);
 
@@ -237,21 +319,29 @@ public partial class InteractionPlacementController
             layoutElement.preferredHeight = 52f;
             layoutElement.minHeight = 52f;
 
+            bool active = _activeProgressVersionByPage.TryGetValue(pageIndex, out string activeTimestamp) &&
+                          version.timestamp == activeTimestamp;
             var image = itemGo.GetComponent<Image>();
-            image.color = (version.timestamp == _activeProgressVersionTimestamp)
+            image.color = active
                 ? new Color(0.18f, 0.28f, 0.32f, 1f)
                 : new Color(0.13f, 0.13f, 0.13f, 1f);
 
             var button = itemGo.GetComponent<Button>();
             button.targetGraphic = image;
+            button.interactable = !saveMode && binding.scanRoot != null;
 
-            string ts = version.timestamp;
-            button.onClick.AddListener(() => LoadSnapshotNow(ts));
+            if (!saveMode && binding.scanRoot != null)
+            {
+                string ts = version.timestamp;
+                int selectedPage = pageIndex;
+                button.onClick.AddListener(() => LoadSnapshotNow(selectedPage, ts));
+            }
 
-            string label = $"{version.snapshotFileName}\n备注:{version.remark}";
-            var text = CreateRuntimeText(itemRt, "Text", label, 16, TextAlignmentOptions.Left, new Rect(10, -6, progressVersionPanelSize.x - 52, 44));
-            text.enableWordWrapping = false;
-            text.overflowMode = TextOverflowModes.Ellipsis;
+            string label = "版本:" + FormatProgressTimestampForDisplay(version.timestamp) + "\n备注:" + version.remark;
+            var versionText = CreateRuntimeText(itemRt, "Text", label, 16, TextAlignmentOptions.Left,
+                new Rect(10, -6, progressVersionPanelSize.x - 52, 44));
+            versionText.enableWordWrapping = false;
+            versionText.overflowMode = TextOverflowModes.Ellipsis;
         }
     }
 
@@ -326,5 +416,5 @@ public partial class InteractionPlacementController
 
 
     // =========================
-    // UI 自动绑定（防止替换脚本后 Inspector 引用丢失）
+    // UI 自动绑定(防止替换脚本后 Inspector 引用丢失)
 }

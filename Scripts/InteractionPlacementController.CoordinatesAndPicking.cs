@@ -98,7 +98,7 @@ public partial class InteractionPlacementController
         {
             if (modelRootObject == null)
             {
-                SetStatusBase("modelRootObject 未设置.");
+                SetStatusBase("主模型根节点未设置.");
                 return;
             }
 
@@ -110,11 +110,11 @@ public partial class InteractionPlacementController
 
             _stoneChooseArmed = false;
             SetState(PlacementState.Idle);
-            SetStatusBase("位置已选择. 请点击[石件选择](Step2).");
+            SetStatusBase("位置已经选择.请点击[石件选择],进入第二步.");
         }
         else
         {
-            SetStatusBase("未命中主模型. 请检查 Collider / Layer / RaycastMask.");
+            SetStatusBase("未命中主模型.请检查碰撞体,图层和射线遮罩.");
         }
     }
 
@@ -175,7 +175,7 @@ public partial class InteractionPlacementController
         return true;
     }
 
-    // 选点时忽略预览/已归安石件（避免被挡住）
+    // 选点时忽略预览/已归安石件(避免被挡住)
     private bool IsIgnoredRaycastHit(Transform hitTransform)
     {
         if (hitTransform == null) return false;
@@ -193,13 +193,13 @@ public partial class InteractionPlacementController
         return false;
     }
     // =========================
-    // 点选撤销：命中已归安石件
+    // 点选撤销:命中已归安石件
     // =========================
     private void TryPickPlacedStone(Vector2 screenPos)
     {
         if (_logService == null)
         {
-            SetStatusBase("缺少 PlacementLogService,无法点选撤销.");
+            SetStatusBase("缺少归安日志服务,无法点选撤销.");
             _pickPlacedToUndoMode = false;
             return;
         }
@@ -252,8 +252,8 @@ public partial class InteractionPlacementController
     }
 
     /// <summary>
-    /// 点选撤销：移除指定已归安石件，并把它压入 _pickedUndoStack，供“恢复已撤销石件”使用。
-    /// 说明：这里不再调用 _logService.TryUndo/TryRedo，而是直接基于 PlacedItems 做一次“移除/插入”，再用 SetPlacedItemsFromSnapshot 覆盖回去。
+    /// 点选撤销:移除指定已归安石件,并把它压入 _pickedUndoStack,供"恢复已撤销石件"使用.
+    /// 说明:这里不再调用 _logService.TryUndo/TryRedo,而是直接基于 PlacedItems 做一次"移除/插入",再用 SetPlacedItemsFromSnapshot 覆盖回去.
     /// </summary>
     private void UndoPickedPlacedById(string placedId)
     {
@@ -261,16 +261,16 @@ public partial class InteractionPlacementController
 
         if (_logService == null)
         {
-            SetStatusBase("缺少 PlacementLogService,无法点选撤销.");
+            SetStatusBase("缺少归安日志服务,无法点选撤销.");
             return;
         }
 
-        // 从当前日志列表里找到对应数据（用副本操作，保证顺序稳定）
+        // 从当前日志列表里找到对应数据(用副本操作,保证顺序稳定)
         var items = new List<PlacementItemData>(_logService.PlacedItems);
         int index = items.FindIndex(x => x != null && x.id == placedId);
         if (index < 0)
         {
-            SetStatusBase($"点选撤销失败:日志中找不到 {placedId}.");
+            SetStatusBase($"点选撤销失败:日志中找不到编号为{placedId}的归安石件.");
             return;
         }
 
@@ -279,14 +279,14 @@ public partial class InteractionPlacementController
 
         // 1) 场景里删掉
         if (spawnedById.TryGetValue(placedId, out var go) && go != null)
-            Destroy(go);
+            DetachPageItemBeforeDestroy(go);
         spawnedById.Remove(placedId);
 
-        // 2) 覆盖日志（同时等价于“重置”内部 undo/redo 计数）
+        // 2) 覆盖日志(同时等价于"重置"内部 undo/redo 计数)
         _logService.SetPlacedItemsFromSnapshot(items);
         ClearRepeatUseConfirm();
 
-        // 3) 放入“可恢复栈”
+        // 3) 放入"可恢复栈"
         _pickedUndoStack.Push(new PickedUndoEntry(removed, index));
 
         SaveSnapshotNow("点选撤销成功.");
@@ -295,7 +295,7 @@ public partial class InteractionPlacementController
     }
 
     /// <summary>
-    /// 恢复上一步点选撤销（LIFO）
+    /// 恢复上一步点选撤销(LIFO)
     /// </summary>
     private void RedoPickedUndo()
     {
@@ -303,7 +303,7 @@ public partial class InteractionPlacementController
 
         if (_logService == null)
         {
-            SetStatusBase("缺少 PlacementLogService,无法恢复.");
+            SetStatusBase("缺少归安日志服务,无法恢复.");
             return;
         }
 
@@ -317,13 +317,13 @@ public partial class InteractionPlacementController
         var data = entry.data;
         if (data == null)
         {
-            SetStatusBase("恢复失败:数据为空.");
+            SetStatusBase("恢复失败:记录数据为空.");
             return;
         }
 
         if (spawnedById.ContainsKey(data.id))
         {
-            SetStatusBase("恢复失败:场景中已存在同 id 的已归安石件.");
+            SetStatusBase("恢复失败:场景中已经存在相同编号的已归安石件.");
             return;
         }
 
@@ -331,7 +331,7 @@ public partial class InteractionPlacementController
         var stone = Stones.Find(s => s != null && s.Id == data.stoneId);
         if (stone == null)
         {
-            SetStatusBase($"恢复失败:找不到 stoneId={data.stoneId} 的 StoneInfo.");
+            SetStatusBase($"恢复失败:找不到石件编号为{data.stoneId}的石件信息.");
             return;
         }
 
@@ -340,26 +340,19 @@ public partial class InteractionPlacementController
             var loader = GetStoneLoader();
             if (loader == null || loader.EnsurePrefabLoaded(stone) == null)
             {
-                SetStatusBase($"恢复失败:stoneId={data.stoneId} 模型尚未加载且加载失败.");
+                SetStatusBase($"恢复失败:石件编号为{data.stoneId}的模型尚未加载,并且加载失败.");
                 return;
             }
         }
 
         // 2) 实例化回场景
-        Transform parent = keepPlacedUnderModelRoot && modelRootObject != null ? modelRootObject : null;
+        Transform parent = GetPageProgressScanRoot();
         var go = Instantiate(stone.Prefab, parent);
         go.name = data.id;
-
-        if (parent != null)
-        {
-            go.transform.localPosition = data.localPosition;
-            go.transform.localRotation = Quaternion.Euler(data.localRotationEuler);
-        }
-        else
-        {
-            go.transform.position = data.worldPosition;
-            go.transform.rotation = Quaternion.Euler(data.worldRotationEuler);
-        }
+        go.transform.position = data.worldPosition;
+        go.transform.rotation = Quaternion.Euler(data.worldRotationEuler);
+        go.transform.localScale = data.localScale == Vector3.zero ? Vector3.one : data.localScale;
+        RegisterPagePlacedItem(go, stone, data.guid, data.id);
 
         ApplyLayerRecursive(go.transform, LayerMask.NameToLayer(stoneLayerName));
         EnsureStoneMeshColliders(go);
@@ -367,7 +360,7 @@ public partial class InteractionPlacementController
 
         spawnedById[data.id] = go;
 
-        // 3) 把数据插回日志列表（尽量插回原 index）
+        // 3) 把数据插回日志列表(尽量插回原 index)
         var items = new List<PlacementItemData>(_logService.PlacedItems);
         int insertIndex = Mathf.Clamp(entry.index, 0, items.Count);
         items.Insert(insertIndex, data);

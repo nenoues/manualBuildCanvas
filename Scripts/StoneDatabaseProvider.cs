@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Data.SqlClient;
@@ -8,7 +8,7 @@ using UnityEngine;
 
 public class StoneDatabaseProvider : MonoBehaviour
 {
-    [Header("SQL Server 连接")]
+    [Header("数据库连接")]
     public string dataSource = "localhost";
     public string initialCatalog = "Stone_component_DB";
     public bool integratedSecurity = true;
@@ -16,8 +16,8 @@ public class StoneDatabaseProvider : MonoBehaviour
     public string password = "";
     public bool trustServerCertificate = true;
 
-    [Header("Prefab 映射")]
-    [Tooltip("Resources 下的根目录。例如 Resources/StonePrefabs，则这里填 StonePrefabs")]
+    [Header("预制体映射")]
+    [Tooltip("填写资源目录下用于存放石件预制体的根目录名称.")]
     public string resourcesRoot = "StonePrefabs";
 
     [Serializable]
@@ -66,8 +66,8 @@ public class StoneDatabaseProvider : MonoBehaviour
         conn.Open();
 
         // ✅ 你当前 DB 表在另一个脚本里用过 Stone_Components + ComponentID/OriginalLocation...
-        // 这里先用 ComponentID + OriginalLocation。
-        // prefabKey：先用“OriginalLocation 去掉扩展名”当作 prefab 名（你也可以换成 DB 的某个字段）
+        // 这里先用 ComponentID + OriginalLocation.
+        // prefabKey:先用"OriginalLocation 去掉扩展名"当作 prefab 名(你也可以换成 DB 的某个字段)
         var sql = @"
 SELECT ComponentID, OriginalLocation
 FROM Stone_Components
@@ -83,9 +83,9 @@ ORDER BY ComponentID;";
                 ? ""
                 : reader.GetString(reader.GetOrdinal("OriginalLocation"));
 
-            // 用文件名作为默认显示名/PrefabKey（你可改成 DB 里真正的名称字段）
+            // 用文件名作为默认显示名/PrefabKey(你可改成 DB 里真正的名称字段)
             string fileNameNoExt = string.IsNullOrEmpty(original)
-                ? $"Stone_{id}"
+                ? $"石件_{id}"
                 : Path.GetFileNameWithoutExtension(original);
 
             list.Add(new StoneRow

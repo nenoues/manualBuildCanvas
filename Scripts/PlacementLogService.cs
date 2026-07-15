@@ -1,4 +1,4 @@
-﻿// PlacementLogService.cs (UPDATED / 逻辑保持原样，仅整理无改动)
+// PlacementLogService.cs (UPDATED / 逻辑保持原样,仅整理无改动)
 using UnityEngine;
 using System.Collections.Generic;
 
@@ -26,7 +26,7 @@ public class PlacementLogService : MonoBehaviour
             data = undoStack.Pop();
             redoStack.Push(data);
 
-            // 从已归安列表移除（按 id）
+            // 从已归安列表移除(按 id)
             for (int i = placedItems.Count - 1; i >= 0; i--)
             {
                 if (placedItems[i] != null && placedItems[i].id == data.id)
@@ -62,7 +62,7 @@ public class PlacementLogService : MonoBehaviour
 
         if (items == null) return;
 
-        // 恢复后认为这些都在“已归安”状态，可撤销
+        // 恢复后认为这些都在"已归安"状态,可撤销
         foreach (var it in items)
         {
             if (it == null) continue;

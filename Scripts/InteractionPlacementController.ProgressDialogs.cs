@@ -8,32 +8,36 @@ using TMPro;
 
 public partial class InteractionPlacementController
 {
-    private void ShowSaveRemarkPanel()
+    private int _progressPanelSelectedPageIndex = -1;
+
+    private void ShowSaveRemarkPanel(int pageIndex)
     {
         DestroySaveRemarkPanel();
 
         RectTransform root = GetDynamicUiRoot();
         if (root == null)
         {
-            SetStatusBase("无法创建备注输入框:找不到 Canvas.");
+            SetStatusBase("无法创建备注输入框:找不到画布.");
             return;
         }
 
         var panel = CreateRuntimePanel("PlacementSaveRemarkPanel", root, progressRemarkPanelSize, btnSaveProgress);
         _saveRemarkPanel = panel.gameObject;
 
-        CreateRuntimeText(panel, "Title", "保存归安进度说明", 20, TextAlignmentOptions.Left, new Rect(14, -12, progressRemarkPanelSize.x - 28, 30));
+        CreateRuntimeText(panel, "Title", "保存页面" + pageIndex + "归安进度", 20, TextAlignmentOptions.Left, new Rect(14, -12, progressRemarkPanelSize.x - 28, 30));
 
         _saveRemarkInput = CreateRemarkInput(panel, new Rect(14, -50, progressRemarkPanelSize.x - 28, 52));
-        _saveRemarkInput.text = string.IsNullOrWhiteSpace(_activeProgressRemark) ? "" : _activeProgressRemark;
+        _saveRemarkInput.text = _activeProgressRemarkByPage.TryGetValue(pageIndex, out string activeRemark)
+            ? activeRemark
+            : "";
         _saveRemarkInput.onSubmit.AddListener(_ =>
         {
-            SaveManualSnapshotWithRemark(_saveRemarkInput != null ? _saveRemarkInput.text : "");
+            SaveManualSnapshotWithRemark(pageIndex, _saveRemarkInput != null ? _saveRemarkInput.text : "");
         });
 
         CreateRuntimeButton(panel, "Confirm", "保存", new Rect(progressRemarkPanelSize.x - 188, -122, 82, 38), () =>
         {
-            SaveManualSnapshotWithRemark(_saveRemarkInput != null ? _saveRemarkInput.text : "");
+            SaveManualSnapshotWithRemark(pageIndex, _saveRemarkInput != null ? _saveRemarkInput.text : "");
         });
 
         CreateRuntimeButton(panel, "Cancel", "取消", new Rect(progressRemarkPanelSize.x - 96, -122, 82, 38), DestroySaveRemarkPanel);
@@ -45,7 +49,7 @@ public partial class InteractionPlacementController
             _saveRemarkInput.MoveTextEnd(false);
         }
 
-        SetStatusBase("请输入本次归安进度说明,按 Enter 保存或点击[保存].");
+        SetStatusBase("请输入本次归安进度说明,按回车键保存或点击[保存].");
     }
 
     private bool HandleSaveRemarkInputShortcuts()
@@ -78,47 +82,147 @@ public partial class InteractionPlacementController
         _saveRemarkInput = null;
     }
 
-    private void ShowProgressVersionListPanel()
+    private void ShowSavePageListPanel()
     {
         DestroyProgressVersionListPanel();
-
-        if (_persistence == null)
+        List<PageProgressRootBinding> pages = GetConfiguredPageProgressRoots();
+        if (pages.Count == 0)
         {
-            SetStatusBase("缺少 PlacementPersistenceService.");
-            return;
-        }
-
-        var versions = _persistence.GetProgressVersions(migrateLegacy: true);
-        if (versions == null || versions.Count == 0)
-        {
-            SetStatusBase("未找到可恢复的归安进度.");
+            SetStatusBase("未配置页面序号与归安扫描根节点.");
             return;
         }
 
         RectTransform root = GetDynamicUiRoot();
         if (root == null)
         {
-            SetStatusBase("无法创建进度列表:找不到 Canvas.");
+            SetStatusBase("无法创建页面保存列表:找不到画布.");
             return;
         }
 
-        var latest = versions[0];
-        SetStatusBase($"已检测到最新进度:{latest.snapshotFileName},备注:{latest.remark}");
+        var panel = CreateRuntimePanel("PlacementSavePageListPanel", root, progressVersionPanelSize, btnSaveProgress);
+        _progressVersionListPanel = panel.gameObject;
+        _progressPanelIsSaveMode = true;
+        _progressPanelSelectedPageIndex = -1;
+        CreateRuntimeText(panel, "Title", "选择要保存归安进度的页面", 20, TextAlignmentOptions.Left, new Rect(14, -10, progressVersionPanelSize.x - 98, 28));
+        CreateRuntimeButton(panel, "Close", "关闭", new Rect(progressVersionPanelSize.x - 78, -8, 64, 30), DestroyProgressVersionListPanel);
+        Rect scrollRectArea = new Rect(10, -48, progressVersionPanelSize.x - 20, progressVersionPanelSize.y - 58);
+        CreatePageSelectionScrollList(panel, scrollRectArea, pages, true);
+        SetStatusBase("请先选择要保存的页面序号.");
+    }
+
+    private void ShowProgressVersionListPanel()
+    {
+        DestroyProgressVersionListPanel();
+
+        List<PageProgressRootBinding> pages = GetConfiguredPageProgressRoots();
+        if (pages.Count == 0)
+        {
+            SetStatusBase("未配置页面序号与归安扫描根节点.");
+            return;
+        }
+
+        PagePlacementVersionInfo latest = null;
+        for (int i = 0; i < pages.Count; i++)
+        {
+            List<PagePlacementVersionInfo> versions = GetPageProgressStorage().GetVersions(pages[i].pageIndex);
+            for (int j = 0; j < versions.Count; j++)
+            {
+                if (latest == null || versions[j].savedAtUnixMs > latest.savedAtUnixMs)
+                    latest = versions[j];
+            }
+        }
+        RectTransform root = GetDynamicUiRoot();
+        if (root == null)
+        {
+            SetStatusBase("无法创建进度列表:找不到画布.");
+            return;
+        }
+
+        if (latest != null)
+            SetStatusBase($"已检测到最新进度:页面{latest.pageIndex},版本{FormatProgressTimestampForDisplay(latest.timestamp)},备注:{latest.remark}");
+        else
+            SetStatusBase("请选择要查看的页面序号.");
 
         var panel = CreateRuntimePanel("PlacementVersionListPanel", root, progressVersionPanelSize, btnLoadProgress);
         _progressVersionListPanel = panel.gameObject;
+        _progressPanelIsSaveMode = false;
+        _progressPanelSelectedPageIndex = -1;
 
-        CreateRuntimeText(panel, "Title", "选择归安进度版本", 20, TextAlignmentOptions.Left, new Rect(14, -10, progressVersionPanelSize.x - 98, 28));
+        CreateRuntimeText(panel, "Title", "选择要恢复归安进度的页面", 20, TextAlignmentOptions.Left, new Rect(14, -10, progressVersionPanelSize.x - 98, 28));
         CreateRuntimeButton(panel, "Close", "关闭", new Rect(progressVersionPanelSize.x - 78, -8, 64, 30), DestroyProgressVersionListPanel);
 
         Rect scrollRectArea = new Rect(10, -48, progressVersionPanelSize.x - 20, progressVersionPanelSize.y - 58);
-        CreateVersionScrollList(panel, scrollRectArea, versions);
+        CreatePageSelectionScrollList(panel, scrollRectArea, pages, false);
+    }
+
+    private void ShowPageProgressRecordsPanel(int pageIndex, bool saveMode)
+    {
+        PageProgressRootBinding binding = null;
+        List<PageProgressRootBinding> pages = GetConfiguredPageProgressRoots();
+        for (int i = 0; i < pages.Count; i++)
+        {
+            if (pages[i] != null && pages[i].pageIndex == pageIndex)
+            {
+                binding = pages[i];
+                break;
+            }
+        }
+
+        if (binding == null)
+        {
+            SetStatusBase("未找到页面" + pageIndex + "的归安配置.");
+            return;
+        }
+
+        DestroyProgressVersionListPanel();
+        RectTransform root = GetDynamicUiRoot();
+        if (root == null)
+        {
+            SetStatusBase("无法创建归安记录子页面:找不到画布.");
+            return;
+        }
+
+        Button anchorButton = saveMode ? btnSaveProgress : btnLoadProgress;
+        var panel = CreateRuntimePanel("PlacementPageRecordsPanel", root, progressVersionPanelSize, anchorButton);
+        _progressVersionListPanel = panel.gameObject;
+        _progressPanelIsSaveMode = saveMode;
+        _progressPanelSelectedPageIndex = pageIndex;
+
+        CreateRuntimeText(panel, "Title", "页面" + pageIndex + "归安记录", 20,
+            TextAlignmentOptions.Left, new Rect(14, -10, progressVersionPanelSize.x - 174, 28));
+        CreateRuntimeButton(panel, "Back", "返回", new Rect(progressVersionPanelSize.x - 148, -8, 64, 30),
+            saveMode ? (Action)ShowSavePageListPanel : ShowProgressVersionListPanel);
+        CreateRuntimeButton(panel, "Close", "关闭", new Rect(progressVersionPanelSize.x - 78, -8, 64, 30), DestroyProgressVersionListPanel);
+
+        float listTop = -48f;
+        if (saveMode)
+        {
+            CreateRuntimeButton(panel, "SaveNew", "新增保存", new Rect(10, -48, 110, 34),
+                () => ShowSaveRemarkPanel(pageIndex));
+            CreateRuntimeText(panel, "SaveHint", "先查看已有记录,再新增本页归安进度.", 15,
+                TextAlignmentOptions.Left, new Rect(132, -52, progressVersionPanelSize.x - 146, 28));
+            listTop = -90f;
+        }
+
+        Rect scrollRectArea = new Rect(10, listTop, progressVersionPanelSize.x - 20,
+            progressVersionPanelSize.y + listTop - 10f);
+        CreatePageRecordScrollList(panel, scrollRectArea, binding, saveMode);
+
+        List<PagePlacementVersionInfo> versions = GetPageProgressStorage().GetVersions(pageIndex);
+        SetStatusBase("已进入页面" + pageIndex + "归安记录,记录数量:" + versions.Count + ".");
     }
 
     private void RefreshProgressVersionListPanelIfOpen()
     {
         if (_progressVersionListPanel != null)
-            ShowProgressVersionListPanel();
+        {
+            if (_progressPanelSelectedPageIndex >= 0)
+                ShowPageProgressRecordsPanel(_progressPanelSelectedPageIndex, _progressPanelIsSaveMode);
+            else if (_progressPanelIsSaveMode)
+                ShowSavePageListPanel();
+            else
+                ShowProgressVersionListPanel();
+        }
     }
 
     private void DestroyProgressVersionListPanel()
@@ -127,6 +231,8 @@ public partial class InteractionPlacementController
             Destroy(_progressVersionListPanel);
 
         _progressVersionListPanel = null;
+        _progressPanelIsSaveMode = false;
+        _progressPanelSelectedPageIndex = -1;
     }
 
 }

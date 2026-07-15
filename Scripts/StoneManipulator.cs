@@ -1,4 +1,4 @@
-﻿// StoneManipulator.cs (UPDATED / 保持与你现有注入接口一致)
+// StoneManipulator.cs (UPDATED / 保持与你现有注入接口一致)
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -8,30 +8,30 @@ public class StoneManipulator : MonoBehaviour
 {
     public enum SpaceMode
     {
-        ModelRoot, // 推荐：沿模型自身坐标系
-        World,     // 沿 Base World 坐标系（稳定外层世界）
-        Camera     // 沿相机坐标系（会随相机变化）
+        ModelRoot, // 推荐:沿模型自身坐标系
+        World,     // 沿 Base World 坐标系(稳定外层世界)
+        Camera     // 沿相机坐标系(会随相机变化)
     }
 
-    [Header("参考（控制器注入）")]
+    [Header("参考(控制器注入)")]
     public Transform modelRoot;
     public Camera cameraRef;
 
-    [Header("Base World -> Local 换算（控制器注入）")]
+    [Header("基础世界坐标到局部坐标换算(控制器注入)")]
     public Matrix4x4 baseWorldToLocal = Matrix4x4.identity;
 
     [Header("操控坐标系")]
     public SpaceMode translateSpace = SpaceMode.ModelRoot;
     public SpaceMode rotateSpace = SpaceMode.ModelRoot;
 
-    [Header("基础速度(单位/秒)")]
-    [Tooltip("不按修饰键时的平移速度，单位: local单位/秒")]
+    [Header("基础速度(单位每秒)")]
+    [Tooltip("不按修饰键时的平移速度,单位为局部坐标单位每秒.")]
     public float baseMoveSpeed = 0.05f;
 
-    [Tooltip("不按修饰键时的旋转速度，单位: 度/秒")]
+    [Tooltip("不按修饰键时的旋转速度,单位为度每秒.")]
     public float baseRotateSpeedDeg = 10f;
 
-    [Header("加/减速倍率(Shift/Ctrl)")]
+    [Header("加速和减速倍率")]
     [Range(1.25f, 2.0f)]
     public float accelRatio = 1.5f;
 
@@ -41,11 +41,11 @@ public class StoneManipulator : MonoBehaviour
     [Header("速度修饰键")]
     public KeyCode fastKey = KeyCode.LeftShift;
 
-    [Tooltip("按住该键会让平移/旋转一起减速。默认 Ctrl。")]
+    [Tooltip("按住该键会让平移和旋转一起减速,默认为左控制键.")]
     public KeyCode slowKey = KeyCode.LeftControl;
 
-    [Header("键位（避免与 SceneCameraController 冲突）")]
-    [Tooltip("默认：方向键控制前后左右；PageUp/PageDown 控制上/下；也支持小键盘 8/2/4/6/9/7。")]
+    [Header("键位(避免与场景相机控制器冲突)")]
+    [Tooltip("默认使用方向键控制前后左右,翻页上键和翻页下键控制上下,也支持数字小键盘.")]
     public KeyCode keyForward = KeyCode.UpArrow;
     public KeyCode keyBack = KeyCode.DownArrow;
     public KeyCode keyLeft = KeyCode.LeftArrow;
@@ -80,7 +80,7 @@ public class StoneManipulator : MonoBehaviour
     }
 
     /// <summary>
-    /// 由控制器在运行时注入速度设置（检查器统一配置）。
+    /// 由控制器在运行时注入速度设置(检查器统一配置).
     /// </summary>
     public void ApplySpeedSettings(float baseMovePerSec, float baseRotateDegPerSec, float accelRatioValue, float decelRatioValue)
     {
@@ -121,14 +121,14 @@ public class StoneManipulator : MonoBehaviour
     {
         if (!_active) return;
 
-        // 仅在“正在输入文字”时才禁用（点击按钮导致的 Selected 不应阻止操控）
+        // 仅在"正在输入文字"时才禁用(点击按钮导致的 Selected 不应阻止操控)
         if (IsTypingInInputField())
             return;
 
         bool fast = Input.GetKey(fastKey) || (fastKey == KeyCode.LeftShift && Input.GetKey(KeyCode.RightShift));
         bool slow = Input.GetKey(slowKey) || (slowKey == KeyCode.LeftControl && Input.GetKey(KeyCode.RightControl));
 
-        // 规则：减速优先于加速
+        // 规则:减速优先于加速
         float mul = slow ? decelRatio : (fast ? accelRatio : 1f);
 
         float move = baseMoveSpeed * mul * Time.deltaTime;
@@ -136,7 +136,7 @@ public class StoneManipulator : MonoBehaviour
 
         GetLocalBasis(translateSpace, out var rightL, out var upL, out var forwardL);
 
-        // ---- 平移（方向键 / PageUp / PageDown；兼容小键盘）----
+        // ---- 平移(方向键 / PageUp / PageDown;兼容小键盘)----
         Vector3 deltaL = Vector3.zero;
 
         if (AnyKey(keyLeft, KeyCode.Keypad4)) deltaL -= rightL;
@@ -151,7 +151,7 @@ public class StoneManipulator : MonoBehaviour
         if (deltaL.sqrMagnitude > 0.0001f)
             transform.localPosition += deltaL.normalized * move;
 
-        // ---- 旋转（U/H X轴, I/J Y轴, O/K Z轴）----
+        // ---- 旋转(U/H X轴, I/J Y轴, O/K Z轴)----
         GetLocalBasis(rotateSpace, out var rL, out var uL, out var fL);
 
         float rotX = 0f, rotY = 0f, rotZ = 0f;

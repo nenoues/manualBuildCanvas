@@ -22,20 +22,20 @@ public class PlacementProgressVersionInfo
 public class PlacementPersistenceService : MonoBehaviour
 {
     [Header("保存位置")]
-    [Tooltip("编辑器运行时:写到 Assets/...(方便在项目内看到文件并提交版本库).")]
+    [Tooltip("编辑器运行时写入项目资源目录,方便在项目内查看文件并提交版本库.")]
     public bool useProjectDataFolderInEditor = false;
 
-    [Tooltip("相对 Assets 的目录,例如:StoneComponentsExtension/RunTime/Data")]
+    [Tooltip("相对于项目资源目录的路径.下方字段中的实际路径文字需要保持原样.")]
     public string projectDataFolderRelativeToAssets = "StoneComponentsExtension/RunTime/Data";
 
     [Header("项目外存储(绝对路径)")]
-    [Tooltip("勾选后,所有 snapshot/records 都写到下面这个绝对路径(项目外).")]
+    [Tooltip("勾选后,所有快照和记录都会写入下面的项目外绝对路径.")]
     public bool useExternalRootDir = true;
 
-    [Tooltip(@"示例:E:\Stone_components\StonePlacement")]
+    [Tooltip("填写项目外保存目录的绝对路径.")]
     public string externalRootDir = @"E:\Stone_components\StonePlacement";
 
-    [Header("文件名/子目录")]
+    [Header("文件名和子目录")]
     public string recordsFolderName = "records";
     public string snapshotFileName = "snapshot.json";
 
@@ -322,7 +322,7 @@ public class PlacementPersistenceService : MonoBehaviour
         }
         catch (Exception ex)
         {
-            Debug.LogWarning($"[PlacementPersistence] Delete legacy snapshot failed: {ex.Message}");
+            Debug.LogWarning($"[归安进度存储]删除旧格式快照失败,异常信息:{ex.Message}");
         }
 
         RefreshAssetDatabaseIfNeeded();
@@ -358,14 +358,14 @@ public class PlacementPersistenceService : MonoBehaviour
         if (File.Exists(snapshotPath))
         {
             try { File.Delete(snapshotPath); }
-            catch (Exception ex) { Debug.LogWarning($"[PlacementPersistence] Delete old snapshot failed: {ex.Message}"); }
+            catch (Exception ex) { Debug.LogWarning($"[归安进度存储]删除过期快照失败,异常信息:{ex.Message}"); }
         }
 
         string recordsPath = GetRecordsFolderPath(timestamp);
         if (Directory.Exists(recordsPath))
         {
             try { Directory.Delete(recordsPath, recursive: true); }
-            catch (Exception ex) { Debug.LogWarning($"[PlacementPersistence] Delete old records failed: {ex.Message}"); }
+            catch (Exception ex) { Debug.LogWarning($"[归安进度存储]删除过期记录目录失败,异常信息:{ex.Message}"); }
         }
     }
 
@@ -392,7 +392,7 @@ public class PlacementPersistenceService : MonoBehaviour
         }
         catch (Exception e)
         {
-            Debug.LogError($"[PlacementPersistence] Load snapshot failed: {e}");
+            Debug.LogError($"[归安进度存储]读取快照失败,异常信息:{e}");
             return false;
         }
     }

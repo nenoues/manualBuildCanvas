@@ -3,18 +3,18 @@ using System.Collections.Generic;
 using UnityEngine;
 
 [DisallowMultipleComponent]
-[AddComponentMenu("交互归安/Interaction Camera Control Override")]
+[AddComponentMenu("交互归安/相机控制切换")]
 public class InteractionCameraControlOverride : MonoBehaviour
 {
-    [Header("Target")]
+    [Header("目标相机")]
     [SerializeField] private Camera targetCamera;
 
-    [Header("Manual Controller")]
-    [Tooltip("建议挂在交互归安控制器对象上。留空时会自动在当前对象上查找/创建。")]
+    [Header("手动相机控制器")]
+    [Tooltip("建议挂在交互归安控制器对象上.留空时会自动在当前对象上查找或创建.")]
     [SerializeField] private SceneCameraController_Manual manualController;
 
-    [Header("Override")]
-    [Tooltip("进入交互归安页面时，需要暂时禁用的公共相机控制脚本类型名。")]
+    [Header("临时替换设置")]
+    [Tooltip("进入交互归安页面时,需要暂时禁用的公共相机控制脚本类型名.")]
     [SerializeField] private string[] publicControllerTypeNames =
     {
         "SceneCameraController",

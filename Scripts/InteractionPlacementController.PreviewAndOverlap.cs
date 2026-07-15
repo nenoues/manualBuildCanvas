@@ -70,7 +70,7 @@ public partial class InteractionPlacementController
         ClearOverlapConfirmArm();
         _isOverlapping = false;
 
-        // ✅预览结束后应回到右侧列表（速度面板只在预览操控时显示）
+        // ✅预览结束后应回到右侧列表(速度面板只在预览操控时显示)
         RestoreRightPanelAfterConfirm();
 
         RefreshControlsHintUI();
@@ -129,7 +129,7 @@ public partial class InteractionPlacementController
     }
 
     // =========================
-    // 重叠检测（Mesh为主，疑似提醒）
+    // 重叠检测(Mesh为主,疑似提醒)
     // =========================
     private void UpdateLiveOverlapCheck()
     {
@@ -215,7 +215,7 @@ public partial class InteractionPlacementController
 
     private static bool SupportsPenetration(Collider a, Collider b)
     {
-        // ComputePenetration 对 MeshCollider 有限制：
+        // ComputePenetration 对 MeshCollider 有限制:
         // - 至少一侧需要是 primitive (Box/Sphere/Capsule) 或 convex MeshCollider
         // - 非凸 Mesh vs 非凸 Mesh 通常无法精判
         return IsPrimaryCollider(a) || IsPrimaryCollider(b);
@@ -257,10 +257,10 @@ public partial class InteractionPlacementController
                     var b = placedCols[j];
                     if (!IsValidCollider(b)) continue;
 
-                    // 快速筛：Bounds 不相交 => 一定不碰
+                    // 快速筛:Bounds 不相交 => 一定不碰
                     if (!ab.Intersects(b.bounds)) continue;
 
-                    // 如果能精判，则用 ComputePenetration
+                    // 如果能精判,则用 ComputePenetration
                     if (SupportsPenetration(a, b))
                     {
                         if (Physics.ComputePenetration(
@@ -274,7 +274,7 @@ public partial class InteractionPlacementController
                     }
                     else
                     {
-                        // 无法精判（非凸 Mesh vs 非凸 Mesh）：把 Bounds 相交当作“疑似重叠”
+                        // 无法精判(非凸 Mesh vs 非凸 Mesh):把 Bounds 相交当作"疑似重叠"
                         return true;
                     }
                 }
@@ -295,14 +295,14 @@ public partial class InteractionPlacementController
         if (_state == PlacementState.PreviewManipulating && _previewInstance != null)
         {
             if (_isOverlapping)
-                SetStatusBase("检测到石件重叠,[确认归安]需要再次确认");
+                SetStatusBase("检测到石件重叠,[确认归安]需要再次确认.");
             else
                 SetStatusBase("未检测到石件重叠");
         }
         else
         {
-            // 非预览状态：不强制显示重叠文案（保持之前的流程提示）
-            // 这里不做额外输出，避免干扰
+            // 非预览状态:不强制显示重叠文案(保持之前的流程提示)
+            // 这里不做额外输出,避免干扰
         }
     }
 

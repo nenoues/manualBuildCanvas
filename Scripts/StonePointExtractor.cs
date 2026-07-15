@@ -1,12 +1,12 @@
-﻿// StonePointExtractor.cs
-// 用途：为“石构件”提取一批代表性点（本地坐标），用于重叠检测（采样点 + 小范围探测）。
+// StonePointExtractor.cs
+// 用途:为"石构件"提取一批代表性点(本地坐标),用于重叠检测(采样点 + 小范围探测).
 //
-// 重要：很多导入模型默认关闭 Read/Write，直接访问 mesh.vertices / mesh.triangles 会报错。
-// 本脚本做了兼容：
-// 1) mesh 可读：按三角面面积在表面随机取点（分布更均匀）
-// 2) mesh 不可读：改用 Collider.Raycast 从外向内射线“摸到表面”取点（不依赖 Read/Write）
+// 重要:很多导入模型默认关闭 Read/Write,直接访问 mesh.vertices / mesh.triangles 会报错.
+// 本脚本做了兼容:
+// 1) mesh 可读:按三角面面积在表面随机取点(分布更均匀)
+// 2) mesh 不可读:改用 Collider.Raycast 从外向内射线"摸到表面"取点(不依赖 Read/Write)
 //
-// 说明：不要求网格封闭；分块/多 MeshFilter 结构也支持。
+// 说明:不要求网格封闭;分块/多 MeshFilter 结构也支持.
 
 using System.Collections.Generic;
 using UnityEngine;
@@ -14,24 +14,24 @@ using UnityEngine;
 public static class StonePointExtractor
 {
     /// <summary>
-    /// 提取石构件表面采样点（stoneRoot 本地坐标）。
-    /// targetCount：目标点数（建议 150~400）
-    /// minSpacing：点间最小间隔（越大越稀疏，越快）
+    /// 提取石构件表面采样点(stoneRoot 本地坐标).
+    /// targetCount:目标点数(建议 150~400)
+    /// minSpacing:点间最小间隔(越大越稀疏,越快)
     /// </summary>
     public static List<Vector3> ExtractSurfacePointsLocal(Transform stoneRoot, int targetCount = 200, float minSpacing = 0.05f)
     {
         if (stoneRoot == null) return new List<Vector3>();
 
-        // 优先走“按三角面面积采样”（分布更均匀）
+        // 优先走"按三角面面积采样"(分布更均匀)
         if (TryExtractByReadableMesh(stoneRoot, targetCount, minSpacing, out var ptsByMesh))
             return ptsByMesh;
 
-        // mesh 不可读：走 collider raycast 采样（不依赖 Read/Write）
+        // mesh 不可读:走 collider raycast 采样(不依赖 Read/Write)
         return ExtractByColliderRaycast(stoneRoot, targetCount, minSpacing);
     }
 
-    // 兼容旧版/控制器调用：如果你那边还传了第 4 个参数（不同版本可能用于调试/开关/seed等），
-    // 这里提供几个常见类型的重载，全部忽略第 4 个参数，保持行为一致。
+    // 兼容旧版/控制器调用:如果你那边还传了第 4 个参数(不同版本可能用于调试/开关/seed等),
+    // 这里提供几个常见类型的重载,全部忽略第 4 个参数,保持行为一致.
     public static List<Vector3> ExtractSurfacePointsLocal(Transform stoneRoot, int targetCount, float minSpacing, bool _)
         => ExtractSurfacePointsLocal(stoneRoot, targetCount, minSpacing);
 
@@ -43,7 +43,7 @@ public static class StonePointExtractor
 
 
     // =========================
-    // 路径 1：mesh 可读 => 三角面采样
+    // 路径 1:mesh 可读 => 三角面采样
     // =========================
     private struct Tri
     {
@@ -55,14 +55,14 @@ public static class StonePointExtractor
     {
         points = null;
 
-        // 收集三角面（需要 mesh.isReadable）
+        // 收集三角面(需要 mesh.isReadable)
         if (!TryCollectTrianglesLocal(root, out var tris, out float totalArea))
             return false;
 
         if (tris.Count == 0 || totalArea <= 0f)
             return false;
 
-        // 多采一些再筛选，保证点更均匀
+        // 多采一些再筛选,保证点更均匀
         int rawCount = Mathf.Max(targetCount * 3, targetCount);
         var raw = new List<Vector3>(rawCount);
 
@@ -93,7 +93,7 @@ public static class StonePointExtractor
             var mesh = mf.sharedMesh;
             if (mesh == null) continue;
 
-            // 如果 mesh 不可读，就直接失败，交给 collider 路径
+            // 如果 mesh 不可读,就直接失败,交给 collider 路径
             if (!mesh.isReadable)
                 return false;
 
@@ -137,18 +137,18 @@ public static class StonePointExtractor
             if (pick <= 0f) { t = tris[i]; break; }
         }
 
-        // 三角形内随机点（面积均匀）
+        // 三角形内随机点(面积均匀)
         float r1 = Mathf.Sqrt(Random.value);
         float r2 = Random.value;
         return (1 - r1) * t.a + (r1 * (1 - r2)) * t.b + (r1 * r2) * t.c;
     }
 
     // =========================
-    // 路径 2：mesh 不可读 => Collider.Raycast 采样
+    // 路径 2:mesh 不可读 => Collider.Raycast 采样
     // =========================
     private static List<Vector3> ExtractByColliderRaycast(Transform root, int targetCount, float minSpacing)
     {
-        // 注意：要求该石构件上已经有 Collider（MeshCollider/Box/...）
+        // 注意:要求该石构件上已经有 Collider(MeshCollider/Box/...)
         var cols = root.GetComponentsInChildren<Collider>(true);
         var validCols = new List<Collider>(cols.Length);
         for (int i = 0; i < cols.Length; i++)
@@ -161,7 +161,7 @@ public static class StonePointExtractor
 
         if (validCols.Count == 0)
         {
-            Debug.LogWarning("[StonePointExtractor] 无法采样：该石构件没有可用 Collider。请确保预览/已归安对象已补齐 MeshCollider。");
+            Debug.LogWarning("[石件点位提取]无法采样:该石构件没有可用碰撞体.请确保预览对象或已归安对象已经补齐网格碰撞体.");
             return new List<Vector3>();
         }
 
@@ -171,7 +171,7 @@ public static class StonePointExtractor
             wb.Encapsulate(validCols[i].bounds);
 
         float radius = wb.extents.magnitude;
-        float castDist = Mathf.Max(0.01f, radius * 2.2f); // 从外向内，足够穿过整个物体
+        float castDist = Mathf.Max(0.01f, radius * 2.2f); // 从外向内,足够穿过整个物体
 
         int rawTarget = Mathf.Max(targetCount * 3, targetCount);
         int maxAttempts = rawTarget * 6; // 防止某些形状射线很难命中
@@ -183,7 +183,7 @@ public static class StonePointExtractor
         {
             attempts++;
 
-            // 随机方向，从 bounds 外一圈向内打
+            // 随机方向,从 bounds 外一圈向内打
             Vector3 dir = Random.onUnitSphere;
             Vector3 start = wb.center + dir * (radius * 1.3f + 0.05f);
             Ray ray = new Ray(start, -dir);
@@ -192,7 +192,7 @@ public static class StonePointExtractor
             RaycastHit best = default;
             float bestDist = float.PositiveInfinity;
 
-            // 使用 Collider.Raycast：只测本石构件的 collider，避免被场景其它物体干扰
+            // 使用 Collider.Raycast:只测本石构件的 collider,避免被场景其它物体干扰
             for (int i = 0; i < validCols.Count; i++)
             {
                 var col = validCols[i];
@@ -220,7 +220,7 @@ public static class StonePointExtractor
         if (filtered.Count > targetCount)
             filtered.RemoveRange(targetCount, filtered.Count - targetCount);
 
-        // 兜底：如果过滤后太少，放宽 spacing 再来一次
+        // 兜底:如果过滤后太少,放宽 spacing 再来一次
         if (filtered.Count < Mathf.Max(16, targetCount / 4) && raw.Count > 0)
         {
             float relaxed = Mathf.Max(0.001f, minSpacing * 0.5f);
@@ -233,7 +233,7 @@ public static class StonePointExtractor
     }
 
     // =========================
-    // 工具：网格筛（去扎堆）
+    // 工具:网格筛(去扎堆)
     // =========================
     private static List<Vector3> GridFilter(List<Vector3> points, float cellSize)
     {

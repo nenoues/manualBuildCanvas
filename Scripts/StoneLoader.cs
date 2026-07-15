@@ -1,4 +1,4 @@
-﻿using Dummiesman;
+using Dummiesman;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -13,24 +13,24 @@ public class StoneLoader : MonoBehaviour
     private readonly string ConnectionString =
         "Data Source=localhost;Initial Catalog=Stone_component_DB;Integrated Security=True;";
 
-    // ✅基础路径（你已有）
+    // ✅基础路径(你已有)
     private string MainDirectory => stoneBaseModelPath.baseModelPath;
     private const string ThumbnailFolderName = "thumbnail";
 
-    // ✅缩略图缓存：避免重复读盘/重复创建 Texture/Sprite
+    // ✅缩略图缓存:避免重复读盘/重复创建 Texture/Sprite
     private readonly Dictionary<string, Sprite> _thumbCache = new();
 
     // StoneLoader.cs 内新增
     private Transform _runtimeLibraryRoot;
 
-    [Header("Debug Logs")]
-    [Tooltip("开启后会输出加载流程中的所有问题分支日志（建议开发期打开，上线可关闭）")]
+    [Header("调试日志")]
+    [Tooltip("开启后会输出加载流程中的所有问题分支日志(建议开发期打开,上线可关闭)")]
     public bool enableProblemBranchLogs = true;
 
-    [Tooltip("是否输出成功分支日志（很吵，默认关闭）")]
+    [Tooltip("是否输出成功分支日志(很吵,默认关闭)")]
     public bool enableSuccessLogs = false;
 
-    private const string LOG = "[StoneLoader]";
+    private const string LOG = "[石件加载]";
 
     private void LogInfo(string msg)
     {
@@ -46,7 +46,7 @@ public class StoneLoader : MonoBehaviour
 
     private void LogErr(string msg)
     {
-        // Error 通常都建议输出，不受 enableProblemBranchLogs 影响也可以
+        // Error 通常都建议输出,不受 enableProblemBranchLogs 影响也可以
         if (!enableProblemBranchLogs) { Debug.LogError($"{LOG} {msg}"); return; }
         Debug.LogError($"{LOG} {msg}");
     }
@@ -59,45 +59,45 @@ public class StoneLoader : MonoBehaviour
         {
             var rootGo = new GameObject("RuntimeStoneLibrary");
             rootGo.transform.SetParent(transform, false);
-            rootGo.SetActive(false); // 关键：库节点整体隐藏
+            rootGo.SetActive(false); // 关键:库节点整体隐藏
             _runtimeLibraryRoot = rootGo.transform;
 
-            LogInfo("已创建 RuntimeStoneLibrary（隐藏库节点）");
+            LogInfo("已创建运行时石件隐藏库节点.");
             return _runtimeLibraryRoot;
         }
         catch (Exception ex)
         {
-            LogErr($"创建 RuntimeStoneLibrary 失败：{ex.Message}");
+            LogErr($"创建运行时石件隐藏库节点失败,异常信息:{ex.Message}");
             return null;
         }
     }
 
     /// <summary>
-    /// ✅只查库/拼路径：不加载OBJ，Prefab=null，不会卡
+    /// ✅只查库/拼路径:不加载OBJ,Prefab=null,不会卡
     /// </summary>
     public List<StoneInfo> QueryAllStoneMetas()
     {
         var stones = new List<StoneInfo>();
 
-        // 基础路径检查（常见问题：路径写错/磁盘不存在）
+        // 基础路径检查(常见问题:路径写错/磁盘不存在)
         if (string.IsNullOrEmpty(MainDirectory))
         {
-            LogErr("MainDirectory 为空，无法拼接模型/缩略图路径。");
+            LogErr("基础模型目录为空,无法拼接模型和缩略图路径.");
             return stones;
         }
 
-        // 注意：MainDirectory 可能是盘符路径，Directory.Exists 可靠
+        // 注意:MainDirectory 可能是盘符路径,Directory.Exists 可靠
         if (!Directory.Exists(MainDirectory))
         {
-            LogWarn($"MainDirectory 不存在：{MainDirectory}（后续可能导致模型/缩略图找不到）");
-            // 不直接 return，因为你可能只是先查元数据
+            LogWarn($"基础模型目录不存在:{MainDirectory}.后续可能无法找到模型或缩略图.");
+            // 不直接 return,因为你可能只是先查元数据
         }
 
         try
         {
             using (SqlConnection conn = new SqlConnection(ConnectionString))
             {
-                // 连接前提示（常见：SQL服务没起/连接串不对）
+                // 连接前提示(常见:SQL服务没起/连接串不对)
                 LogInfo("开始连接数据库并查询石件元数据...");
 
                 conn.Open();
@@ -121,25 +121,25 @@ public class StoneLoader : MonoBehaviour
                         string componentPath = reader["ComponentPath"]?.ToString() ?? "";
                         string thumbnailName = reader["ThumbnailName"]?.ToString() ?? "";
 
-                        // ★问题分支：关键字段缺失 -> 当前行跳过
+                        // ★问题分支:关键字段缺失 -> 当前行跳过
                         if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(objName) || string.IsNullOrEmpty(componentPath))
                         {
                             LogWarn(
-                                $"QueryAllStoneMetas 跳过第{row}行：关键字段缺失 " +
-                                $"(id='{id}', objName='{objName}', componentPath='{componentPath}')"
+                                $"石件元数据查询跳过第{row}行:关键字段缺失," +
+                                $"石件编号:{id},模型文件名:{objName},构件目录:{componentPath}."
                             );
                             continue;
                         }
 
-                        // ★问题分支：辅助字段缺失（不致命，但会影响加载效果）
+                        // ★问题分支:辅助字段缺失(不致命,但会影响加载效果)
                         if (string.IsNullOrEmpty(mtlName))
-                            LogWarn($"第{row}行 id={id} 的 MtlName 为空（可能导致材质不正确）");
+                            LogWarn($"第{row}行石件编号为{id}的材质文件名为空,可能导致材质不正确.");
 
                         if (string.IsNullOrEmpty(textureName))
-                            LogWarn($"第{row}行 id={id} 的 TextureName 为空（可能导致贴图不正确）");
+                            LogWarn($"第{row}行石件编号为{id}的纹理文件名为空,可能导致贴图不正确.");
 
                         if (string.IsNullOrEmpty(thumbnailName))
-                            LogWarn($"第{row}行 id={id} 的 ThumbnailName 为空（可能导致缩略图不显示）");
+                            LogWarn($"第{row}行石件编号为{id}的缩略图文件名为空,可能导致缩略图不显示.");
                         else if (!thumbnailName.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
                             thumbnailName += ".png";
 
@@ -148,29 +148,29 @@ public class StoneLoader : MonoBehaviour
                         string fullMtlPath = Path.Combine(MainDirectory, componentPath, mtlName);
                         string fullTexturePath = Path.Combine(MainDirectory, componentPath, textureName);
 
-                        // ✅缩略图相对路径：thumbnail/ThumbnailName
+                        // ✅缩略图相对路径:thumbnail/ThumbnailName
                         string thumbRel = string.IsNullOrEmpty(thumbnailName)
                             ? ""
                             : Path.Combine(ThumbnailFolderName, thumbnailName).Replace("\\", "/");
 
-                        // ★问题分支：OBJ 文件可能不存在（这里只告警，不阻断）
+                        // ★问题分支:OBJ 文件可能不存在(这里只告警,不阻断)
                         if (!File.Exists(fullObjPath))
-                            LogWarn($"元数据检查：OBJ 不存在 id={id} path='{fullObjPath}'（EnsurePrefabLoaded 时会失败）");
+                            LogWarn($"元数据检查:模型文件不存在,石件编号:{id},路径:{fullObjPath}.按需加载时将会失败.");
 
-                        // ★问题分支：MTL/贴图缺失（不阻断）
+                        // ★问题分支:MTL/贴图缺失(不阻断)
                         if (!string.IsNullOrEmpty(mtlName) && !File.Exists(fullMtlPath))
-                            LogWarn($"元数据检查：MTL 不存在 id={id} path='{fullMtlPath}'（可能材质丢失）");
+                            LogWarn($"元数据检查:材质文件不存在,石件编号:{id},路径:{fullMtlPath}.可能导致材质丢失.");
 
                         if (!string.IsNullOrEmpty(textureName) && !File.Exists(fullTexturePath))
-                            LogWarn($"元数据检查：Texture 不存在 id={id} path='{fullTexturePath}'（可能贴图丢失）");
+                            LogWarn($"元数据检查:纹理文件不存在,石件编号:{id},路径:{fullTexturePath}.可能导致贴图丢失.");
 
                         var stone = new StoneInfo
                         {
                             Id = id,
                             Name = Path.GetFileNameWithoutExtension(componentPath),
-                            Description = "Description for " + componentPath,
+                            Description = "石件目录:" + componentPath,
 
-                            Prefab = null, // ✅关键：延迟加载
+                            Prefab = null, // ✅关键:延迟加载
 
                             ObjFullPath = fullObjPath,
                             MtlFullPath = fullMtlPath,
@@ -182,29 +182,29 @@ public class StoneLoader : MonoBehaviour
                         stones.Add(stone);
                     }
 
-                    // ★问题分支：查出来为空
+                    // ★问题分支:查出来为空
                     if (stones.Count == 0)
-                        LogWarn("QueryAllStoneMetas 查询结果为空：可能是表无数据/WHERE 条件不匹配/连接到错误数据库。");
+                        LogWarn("石件元数据查询结果为空:可能是数据表无数据,查询条件不匹配或连接到了错误的数据库.");
                     else
-                        LogInfo($"QueryAllStoneMetas 查询完成：{stones.Count} 条。");
+                        LogInfo($"石件元数据查询完成,共{stones.Count}条.");
                 }
             }
         }
         catch (SqlException ex)
         {
-            LogErr($"QueryAllStoneMetas SQL 异常：{ex.Number} {ex.Message}");
+            LogErr($"石件元数据数据库查询异常,错误编号:{ex.Number},异常信息:{ex.Message}");
         }
         catch (Exception ex)
         {
-            LogErr($"QueryAllStoneMetas 失败：{ex.Message}");
+            LogErr($"石件元数据查询失败,异常信息:{ex.Message}");
         }
 
         return stones;
     }
 
     /// <summary>
-    /// 后台查询数据库并检查外部文件路径，避免进入归安页面时阻塞主线程。
-    /// 回调始终由该协程在 Unity 主线程触发。
+    /// 后台查询数据库并检查外部文件路径,避免进入归安页面时阻塞主线程.
+    /// 回调始终由该协程在 Unity 主线程触发.
     /// </summary>
     public IEnumerator QueryAllStoneMetasAsync(
         Action<List<StoneInfo>> onDone,
@@ -234,30 +234,30 @@ public class StoneLoader : MonoBehaviour
     }
 
     /// <summary>
-    /// ✅给列表用：返回缩略图 Sprite（缓存）
+    /// ✅给列表用:返回缩略图 Sprite(缓存)
     /// </summary>
     public Sprite GetThumbnailSprite(StoneInfo stone)
     {
-        // ★问题分支：入参无效
+        // ★问题分支:入参无效
         if (stone == null)
         {
-            LogWarn("GetThumbnailSprite 入参 stone 为 null。");
+            LogWarn("获取缩略图时传入的石件信息为空.");
             return null;
         }
 
         if (string.IsNullOrEmpty(stone.Id))
         {
-            LogWarn("GetThumbnailSprite 入参 stone.Id 为空。");
+            LogWarn("获取缩略图时传入的石件编号为空.");
             return null;
         }
 
         // 先走缓存
         if (_thumbCache.TryGetValue(stone.Id, out var cached))
         {
-            // ★问题分支：缓存命中但值为 null（可能之前加载失败写入了 null，或者 sprite 被销毁）
+            // ★问题分支:缓存命中但值为 null(可能之前加载失败写入了 null,或者 sprite 被销毁)
             if (cached == null)
             {
-                LogWarn($"GetThumbnailSprite 缓存命中但 Sprite 为 null：id={stone.Id}（将尝试重新加载）");
+                LogWarn($"缩略图缓存已经命中,但精灵图为空.石件编号:{stone.Id}.即将尝试重新加载.");
             }
             else
             {
@@ -265,20 +265,20 @@ public class StoneLoader : MonoBehaviour
             }
         }
 
-        // ★问题分支：相对路径为空
+        // ★问题分支:相对路径为空
         if (string.IsNullOrEmpty(stone.ThumbnailRelativePath))
         {
-            LogWarn($"GetThumbnailSprite ThumbnailRelativePath 为空：id={stone.Id}");
+            LogWarn($"缩略图相对路径为空,石件编号:{stone.Id}.");
             return null;
         }
 
-        // 计算全路径：基础路径 + 相对路径
+        // 计算全路径:基础路径 + 相对路径
         string fullPath = Path.Combine(MainDirectory, stone.ThumbnailRelativePath ?? "");
 
-        // ★问题分支：文件不存在
+        // ★问题分支:文件不存在
         if (!File.Exists(fullPath))
         {
-            LogWarn($"GetThumbnailSprite 缩略图文件不存在：id={stone.Id} path='{fullPath}'");
+            LogWarn($"缩略图文件不存在,石件编号:{stone.Id},路径:{fullPath}.");
             return null;
         }
 
@@ -286,10 +286,10 @@ public class StoneLoader : MonoBehaviour
         {
             byte[] bytes = File.ReadAllBytes(fullPath);
 
-            // ★问题分支：读到空文件
+            // ★问题分支:读到空文件
             if (bytes == null || bytes.Length == 0)
             {
-                LogWarn($"GetThumbnailSprite 缩略图文件为空：id={stone.Id} path='{fullPath}'");
+                LogWarn($"缩略图文件内容为空,石件编号:{stone.Id},路径:{fullPath}.");
                 return null;
             }
 
@@ -301,19 +301,19 @@ public class StoneLoader : MonoBehaviour
             bool ok = tex.LoadImage(bytes);
 #endif
 
-            // ★问题分支：LoadImage 失败
+            // ★问题分支:LoadImage 失败
             if (!ok || tex.width <= 2 || tex.height <= 2)
             {
-                LogWarn($"GetThumbnailSprite LoadImage 失败或纹理尺寸异常：id={stone.Id} size={tex.width}x{tex.height} path='{fullPath}'");
+                LogWarn($"缩略图解码失败或纹理尺寸异常,石件编号:{stone.Id},宽度:{tex.width},高度:{tex.height},路径:{fullPath}.");
                 return null;
             }
 
             var sprite = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 100f);
 
-            // ★问题分支：Sprite.Create 返回 null（极少见）
+            // ★问题分支:Sprite.Create 返回 null(极少见)
             if (sprite == null)
             {
-                LogWarn($"GetThumbnailSprite Sprite.Create 返回 null：id={stone.Id} path='{fullPath}'");
+                LogWarn($"创建缩略图精灵失败并返回空值,石件编号:{stone.Id},路径:{fullPath}.");
                 return null;
             }
 
@@ -322,20 +322,20 @@ public class StoneLoader : MonoBehaviour
         }
         catch (Exception ex)
         {
-            LogErr($"缩略图加载失败 id={stone.Id} path='{fullPath}'：{ex.Message}");
+            LogErr($"缩略图加载失败,石件编号:{stone.Id},路径:{fullPath},异常信息:{ex.Message}");
             return null;
         }
     }
 
     /// <summary>
-    /// 确保按需加载石件的 Prefab（OBJ）
+    /// 确保按需加载石件的 Prefab(OBJ)
     /// </summary>
     public GameObject EnsurePrefabLoaded(StoneInfo stone)
     {
-        // ★问题分支：入参无效
+        // ★问题分支:入参无效
         if (stone == null)
         {
-            LogWarn("EnsurePrefabLoaded 入参 stone 为 null。");
+            LogWarn("按需加载石件时传入的石件信息为空.");
             return null;
         }
 
@@ -343,52 +343,52 @@ public class StoneLoader : MonoBehaviour
         if (stone.Prefab != null)
             return stone.Prefab;
 
-        // ★问题分支：ObjFullPath 为空
+        // ★问题分支:ObjFullPath 为空
         if (string.IsNullOrEmpty(stone.ObjFullPath))
         {
-            LogErr($"ObjFullPath 为空，无法加载：stoneId={stone.Id} name={stone.Name}");
+            LogErr($"模型完整路径为空,无法加载.石件编号:{stone.Id},石件名称:{stone.Name}.");
             return null;
         }
 
-        // ★问题分支：OBJ 文件不存在
+        // ★问题分支:OBJ 文件不存在
         if (!File.Exists(stone.ObjFullPath))
         {
-            LogErr($"OBJ 文件不存在，无法加载：stoneId={stone.Id} name={stone.Name} path='{stone.ObjFullPath}'");
+            LogErr($"模型文件不存在,无法加载.石件编号:{stone.Id},石件名称:{stone.Name},路径:{stone.ObjFullPath}.");
             return null;
         }
 
-        // MTL/贴图缺失不一定致命，但会影响材质，先告警
+        // MTL/贴图缺失不一定致命,但会影响材质,先告警
         if (!string.IsNullOrEmpty(stone.MtlFullPath) && !File.Exists(stone.MtlFullPath))
-            LogWarn($"MTL 不存在：stoneId={stone.Id} path='{stone.MtlFullPath}'（可能材质丢失）");
+            LogWarn($"材质文件不存在,石件编号:{stone.Id},路径:{stone.MtlFullPath}.可能导致材质丢失.");
 
         if (!string.IsNullOrEmpty(stone.TextureFullPath) && !File.Exists(stone.TextureFullPath))
-            LogWarn($"Texture 不存在：stoneId={stone.Id} path='{stone.TextureFullPath}'（可能贴图丢失）");
+            LogWarn($"纹理文件不存在,石件编号:{stone.Id},路径:{stone.TextureFullPath}.可能导致贴图丢失.");
 
         try
         {
-            // 直接复用主模型侧的公共 OBJ/MTL 加载方法，避免交互归安模块继续维护一份拷贝逻辑。
+            // 直接复用主模型侧的公共 OBJ/MTL 加载方法,避免交互归安模块继续维护一份拷贝逻辑.
             GameObject go = ObjImportMini.LoadObjGeometry(stone.ObjFullPath);
 
             if (go == null)
             {
-                LogErr($"ObjImportMini.LoadObjGeometry 返回 null：stoneId={stone.Id} name={stone.Name} obj='{stone.ObjFullPath}'");
+                LogErr($"模型几何导入方法返回空对象.石件编号:{stone.Id},石件名称:{stone.Name},模型路径:{stone.ObjFullPath}.");
                 return null;
             }
 
             ObjImportMini.ApplyMtl(go, stone.MtlFullPath, Path.GetDirectoryName(stone.ObjFullPath));
             go.name = Path.GetFileNameWithoutExtension(stone.ObjFullPath);
 
-            // ★问题分支：库节点创建失败
+            // ★问题分支:库节点创建失败
             var lib = GetOrCreateRuntimeLibraryRoot();
             if (lib == null)
             {
-                LogErr($"RuntimeStoneLibrary 创建失败，无法收纳模板：stoneId={stone.Id} name={stone.Name}");
-                // 仍然返回 go，但它会出现在场景根下（不理想）
+                LogErr($"运行时石件隐藏库创建失败,无法收纳模型模板.石件编号:{stone.Id},石件名称:{stone.Name}.");
+                // 仍然返回 go,但它会出现在场景根下(不理想)
                 stone.Prefab = go;
                 return go;
             }
 
-            // ✅把“模板”塞进隐藏库，避免它本体出现在视野里
+            // ✅把"模板"塞进隐藏库,避免它本体出现在视野里
             go.transform.SetParent(lib, false);
             go.transform.localPosition = Vector3.zero;
             go.transform.localRotation = Quaternion.identity;
@@ -399,14 +399,14 @@ public class StoneLoader : MonoBehaviour
         }
         catch (Exception ex)
         {
-            LogErr($"加载失败 stoneId={stone.Id} name={stone.Name}：{ex.Message}");
+            LogErr($"石件加载失败,石件编号:{stone.Id},石件名称:{stone.Name},异常信息:{ex.Message}");
             return null;
         }
     }
 
     /// <summary>
-    /// 大模型异步加载入口：OBJ/MTL 文本解析与磁盘读取在后台线程执行，
-    /// Unity Mesh/Material/Texture 对象在主线程分帧创建。
+    /// 大模型异步加载入口:OBJ/MTL 文本解析与磁盘读取在后台线程执行,
+    /// Unity Mesh/Material/Texture 对象在主线程分帧创建.
     /// </summary>
     public IEnumerator EnsurePrefabLoadedAsync(
         StoneInfo stone,
@@ -416,8 +416,8 @@ public class StoneLoader : MonoBehaviour
     {
         if (stone == null)
         {
-            var error = new ArgumentNullException(nameof(stone));
-            LogWarn("EnsurePrefabLoadedAsync 入参 stone 为 null。");
+            var error = new ArgumentException("石件信息为空");
+            LogWarn("异步加载石件时传入的石件信息为空.");
             onError?.Invoke(error);
             onDone?.Invoke(null);
             yield break;
@@ -432,8 +432,8 @@ public class StoneLoader : MonoBehaviour
 
         if (string.IsNullOrWhiteSpace(stone.ObjFullPath) || !File.Exists(stone.ObjFullPath))
         {
-            var error = new FileNotFoundException("OBJ 文件不存在", stone.ObjFullPath);
-            LogErr($"OBJ 文件不存在，无法异步加载：stoneId={stone.Id} path='{stone.ObjFullPath}'");
+            var error = new FileNotFoundException("模型文件不存在", stone.ObjFullPath);
+            LogErr($"模型文件不存在,无法异步加载.石件编号:{stone.Id},路径:{stone.ObjFullPath}.");
             onError?.Invoke(error);
             onDone?.Invoke(null);
             yield break;
@@ -451,8 +451,8 @@ public class StoneLoader : MonoBehaviour
 
         if (importError != null || imported == null)
         {
-            Exception error = importError ?? new Exception("异步 OBJ 导入器返回空对象");
-            LogErr($"异步加载失败 stoneId={stone.Id} name={stone.Name}：{error.Message}");
+            Exception error = importError ?? new Exception("异步模型导入器返回空对象");
+            LogErr($"异步加载失败,石件编号:{stone.Id},石件名称:{stone.Name},异常信息:{error.Message}");
             onError?.Invoke(error);
             onDone?.Invoke(null);
             yield break;

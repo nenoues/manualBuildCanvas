@@ -4,13 +4,13 @@ using UnityEngine.UI;
 
 public class StoneListItem : MonoBehaviour
 {
-    [Header("UI (Optional)")]
+    [Header("界面引用(可选)")]
     [SerializeField] private TMP_Text txtTitle;
     [SerializeField] private Button btnSelect;
     [SerializeField] private Image imgThumbnail;
     [SerializeField] private Sprite fallbackSprite;
 
-    [Header("Used Visual State")]
+    [Header("已使用状态显示")]
     [SerializeField, Range(0.2f, 1f)] private float usedAlpha = 0.45f;
 
     private StoneInfo _stone;

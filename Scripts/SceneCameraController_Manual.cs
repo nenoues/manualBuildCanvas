@@ -1,36 +1,38 @@
-﻿using UnityEngine;
+using UnityEngine;
 using UnityEngine.EventSystems;
 
 [DisallowMultipleComponent]
-[AddComponentMenu("交互归安/Scene Camera Controller Manual")]
+[AddComponentMenu("交互归安/手动场景相机控制器")]
 public class SceneCameraController_Manual : MonoBehaviour
 {
-    [Header("Movement Settings")]
+    private const string DefaultControlHint = "[交互归安相机控制已生效]\nW/A/S/D: 前后左右移动\nQ/E: 上下移动\n右键拖动: 旋转视角\n中键拖动: 平移视角\nShift: 加速移动\nP: 选择旋转中心(双击模型)";
+
+    [Header("移动设置")]
     public float moveSpeed = 10f;
     public float shiftMoveSpeed = 20f;
     public float panSpeed = 0.5f;
 
-    [Header("Rotation Settings")]
+    [Header("旋转设置")]
     public float rotationSpeed = 2f;
     public float minXRotation = -90f;
     public float maxXRotation = 90f;
     public float defaultOrbitDistance = 10f;
 
-    [Header("Pivot Picking")]
+    [Header("旋转中心选取")]
     public KeyCode pivotPickKey = KeyCode.P;
     public KeyCode clearPivotKey = KeyCode.C;
     public float doubleClickInterval = 0.3f;
     public float doubleClickMaxMovePixels = 12f;
 
-    [Header("Pivot Marker")]
+    [Header("旋转中心标记")]
     public bool showPivotMarker = true;
     public float pivotMarkerScale = 0.15f;
     public Color pivotMarkerColor = new Color(1f, 0.4f, 0.1f, 1f);
 
-    [Header("Debug Hint")]
+    [Header("操作提示")]
     public bool showControlHint = true;
     [TextArea(2, 8)]
-    public string controlHintText = "[交互归安相机控制已生效]\nW/A/S/D: 前后左右移动\nQ/E: 上下移动\n右键拖动: 旋转视角\n中键拖动: 平移视角\nShift: 加速移动\nP: 选择旋转中心(双击模型)";
+    public string controlHintText = DefaultControlHint;
     public Vector2 hintOffset = new Vector2(1660f, 20f);
     public Vector2 hintSize = new Vector2(360f, 160f);
 
@@ -46,13 +48,21 @@ public class SceneCameraController_Manual : MonoBehaviour
     private float _orbitDistance;
     private float _lastLeftClickTime = -10f;
     private Vector2 _lastLeftClickPosition;
-    private string _runtimeHint = "当前为默认旋转模式：绕相机自身旋转。";
+    private string _runtimeHint = "当前为默认旋转模式:绕相机自身旋转.";
     private GameObject _pivotMarker;
 
     private Camera ActiveCamera => _controller != null ? _controller.modelCamera : null;
 
     private void Awake()
     {
+        if (string.IsNullOrWhiteSpace(controlHintText) ||
+            controlHintText.Contains("移动键:") ||
+            controlHintText.Contains("升降键:") ||
+            controlHintText.Contains("旋转中心选择键:"))
+        {
+            controlHintText = DefaultControlHint;
+        }
+
         _controller = GetComponent<InteractionPlacementController>();
         if (_controller == null)
             _controller = FindObjectOfType<InteractionPlacementController>(true);
@@ -111,19 +121,19 @@ public class SceneCameraController_Manual : MonoBehaviour
         if (_isChoosingPivot)
         {
             _isChoosingPivot = false;
-            UpdateRuntimeHint("已退出旋转中心选择状态。");
+            UpdateRuntimeHint("已退出旋转中心选择状态.");
             return;
         }
 
         if (_controller != null && !_controller.CanChooseCameraPivot())
         {
-            UpdateRuntimeHint("当前正在归安流程中，无法选择旋转中心。");
+            UpdateRuntimeHint("当前正在归安流程中,无法选择旋转中心.");
             return;
         }
 
         _isChoosingPivot = true;
         _lastLeftClickTime = -10f;
-        UpdateRuntimeHint("旋转中心选择中：请在模型上双击确定旋转中心，按 P 可取消。");
+        UpdateRuntimeHint("旋转中心选择中:请在模型上双击确定旋转中心,按 P 可取消.");
     }
 
     private void HandlePivotClear()
@@ -135,14 +145,14 @@ public class SceneCameraController_Manual : MonoBehaviour
 
         if (!_hasCustomPivot)
         {
-            UpdateRuntimeHint("当前没有自定义旋转中心。");
+            UpdateRuntimeHint("当前没有自定义旋转中心.");
             return;
         }
 
         _hasCustomPivot = false;
         SetPivotMarkerVisible(false);
         SyncRotationStateFromCamera();
-        UpdateRuntimeHint("已清除旋转中心，恢复绕相机自身旋转。");
+        UpdateRuntimeHint("已清除旋转中心,恢复绕相机自身旋转.");
     }
 
     private void HandlePivotPickInput()
@@ -175,11 +185,11 @@ public class SceneCameraController_Manual : MonoBehaviour
             _isChoosingPivot = false;
             SyncOrbitStateFromCurrentPose();
             UpdatePivotMarker();
-            UpdateRuntimeHint($"旋转中心已设置：({_rotationPivot.x:F2}, {_rotationPivot.y:F2}, {_rotationPivot.z:F2})");
+            UpdateRuntimeHint($"旋转中心已设置:({_rotationPivot.x:F2},{_rotationPivot.y:F2},{_rotationPivot.z:F2})");
         }
         else
         {
-            UpdateRuntimeHint("双击未命中主模型，请重新选择旋转中心。");
+            UpdateRuntimeHint("双击未命中主模型,请重新选择旋转中心.");
         }
     }
 
@@ -435,8 +445,8 @@ public class SceneCameraController_Manual : MonoBehaviour
     private void UpdateRuntimeHint(string overrideStatus = null)
     {
         string pivotMode = _hasCustomPivot
-            ? $"当前旋转模式：绕自定义中心旋转 ({_rotationPivot.x:F2}, {_rotationPivot.y:F2}, {_rotationPivot.z:F2})"
-            : "当前旋转模式：绕相机自身旋转。";
+            ? $"当前旋转模式:绕自定义中心旋转({_rotationPivot.x:F2},{_rotationPivot.y:F2},{_rotationPivot.z:F2})"
+            : "当前旋转模式:绕相机自身旋转.";
 
         _runtimeHint = string.IsNullOrWhiteSpace(overrideStatus)
             ? pivotMode

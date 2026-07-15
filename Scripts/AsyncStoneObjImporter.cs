@@ -8,9 +8,9 @@ using UnityEngine;
 using UnityEngine.Rendering;
 
 /// <summary>
-/// 面向大体量石件的运行时 OBJ 导入器。
-/// 文本解析和文件读取放到工作线程；Mesh、Material、Texture2D 等 Unity 对象
-/// 仍在主线程创建，并按组/材质分帧执行，避免长时间独占单帧。
+/// 面向大体量石件的运行时 OBJ 导入器.
+/// 文本解析和文件读取放到工作线程;Mesh,Material,Texture2D 等 Unity 对象
+/// 仍在主线程创建,并按组/材质分帧执行,避免长时间独占单帧.
 /// </summary>
 public static class AsyncStoneObjImporter
 {
@@ -195,7 +195,7 @@ public static class AsyncStoneObjImporter
     {
         if (string.IsNullOrWhiteSpace(objPath) || !File.Exists(objPath))
         {
-            onError?.Invoke(new FileNotFoundException("OBJ 文件不存在", objPath));
+            onError?.Invoke(new FileNotFoundException("模型文件不存在", objPath));
             yield break;
         }
 
@@ -210,13 +210,13 @@ public static class AsyncStoneObjImporter
 
         if (parseTask.IsFaulted)
         {
-            onError?.Invoke(parseTask.Exception?.GetBaseException() ?? new Exception("OBJ 后台解析失败"));
+            onError?.Invoke(parseTask.Exception?.GetBaseException() ?? new Exception("模型文件后台解析失败"));
             yield break;
         }
 
         if (parseTask.IsCanceled)
         {
-            onError?.Invoke(new OperationCanceledException("OBJ 后台解析已取消"));
+            onError?.Invoke(new OperationCanceledException("模型文件后台解析已取消"));
             yield break;
         }
 
@@ -239,7 +239,7 @@ public static class AsyncStoneObjImporter
                     while (!readTask.IsCompleted)
                     {
                         float p = 0.70f + 0.12f * (i / (float)Mathf.Max(1, materialList.Count));
-                        onProgress?.Invoke(p, $"读取纹理 {i + 1}/{materialList.Count}");
+            onProgress?.Invoke(p, $"读取纹理,第{i + 1}项,共{materialList.Count}项");
                         yield return null;
                     }
 
@@ -265,7 +265,7 @@ public static class AsyncStoneObjImporter
             materialCache[info.Name] = CreateMaterial(info.Name, info.Diffuse, texture);
             onProgress?.Invoke(
                 0.70f + 0.12f * ((i + 1) / (float)Mathf.Max(1, materialList.Count)),
-                $"创建材质 {i + 1}/{materialList.Count}");
+                $"创建材质,第{i + 1}项,共{materialList.Count}项");
             yield return null;
         }
 
@@ -310,7 +310,7 @@ public static class AsyncStoneObjImporter
                 renderer.sharedMaterials = materials;
 
                 float buildProgress = (i + 1) / (float)Mathf.Max(1, parsed.Chunks.Count);
-                onProgress?.Invoke(0.82f + 0.18f * buildProgress, $"创建网格 {i + 1}/{parsed.Chunks.Count}");
+            onProgress?.Invoke(0.82f + 0.18f * buildProgress, $"创建网格,第{i + 1}项,共{parsed.Chunks.Count}项");
             }
             catch (Exception ex)
             {
@@ -347,7 +347,7 @@ public static class AsyncStoneObjImporter
         string currentMaterial = "default";
         long fileLength = new FileInfo(objPath).Length;
 
-        progress.Stage = "后台解析 OBJ";
+        progress.Stage = "后台解析模型文件";
         using (var stream = new FileStream(objPath, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 1024, FileOptions.SequentialScan))
         using (var reader = new StreamReader(stream))
         {
