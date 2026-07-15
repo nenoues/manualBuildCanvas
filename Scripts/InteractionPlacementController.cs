@@ -977,6 +977,9 @@ private StoneLoader GetStoneLoader()
 
         if (speedControlUI == null) return;
 
+        // Unity 不保证不同物体间的 Awake 顺序.先确保速度面板已经读取本地值并计算出真实倍率.
+        speedControlUI.EnsureInitialized();
+
         speedControlUI.OnSpeedChanged += HandleSpeedChanged;
         _speedUIHooked = true;
 

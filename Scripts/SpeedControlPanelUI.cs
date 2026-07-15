@@ -54,6 +54,7 @@ public class SpeedControlPanelUI : MonoBehaviour
     public event Action<float, float> OnSpeedChanged;
 
     private bool _wired;
+    private bool _initialized;
 
     private void Reset()
     {
@@ -77,6 +78,13 @@ public class SpeedControlPanelUI : MonoBehaviour
 
     private void Awake()
     {
+        EnsureInitialized();
+    }
+
+    public void EnsureInitialized()
+    {
+        if (_initialized) return;
+
         // 标题中文
         if (titleText != null && !string.IsNullOrEmpty(titleChinese))
             titleText.text = titleChinese;
@@ -90,10 +98,13 @@ public class SpeedControlPanelUI : MonoBehaviour
         InitValueFromPrefs();
         WireSliderOnce();
         Apply(speedSlider != null ? speedSlider.value : Speed01, invokeEvent: false);
+        _initialized = true;
     }
 
     private void OnEnable()
     {
+        EnsureInitialized();
+
         // 面板每次显示时,确保 UI 与数据一致
         if (speedSlider != null)
         {
