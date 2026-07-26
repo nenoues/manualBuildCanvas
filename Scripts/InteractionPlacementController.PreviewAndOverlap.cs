@@ -55,6 +55,12 @@ public partial class InteractionPlacementController
 
     private void CancelPreviewInternal()
     {
+        if (_editingPlacedGroup)
+        {
+            RestorePlacedOperationForTeardown();
+            return;
+        }
+
         RestoreRightPanelToList();
 
         if (_previewTint != null) _previewTint.SetOverlapping(false, true);
@@ -242,6 +248,9 @@ public partial class InteractionPlacementController
         {
             var placedGo = kv.Value;
             if (placedGo == null) continue;
+            if (placedGo == _previewInstance ||
+                placedGo.transform.IsChildOf(_previewInstance.transform))
+                continue;
 
             EnsureStoneMeshColliders(placedGo);
             var placedCols = placedGo.GetComponentsInChildren<Collider>(true);

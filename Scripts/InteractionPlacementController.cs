@@ -210,9 +210,14 @@ public partial class InteractionPlacementController : MonoBehaviour
     private readonly Dictionary<string, GameObject> spawnedById = new();
 
     // =========================
-    // 点选撤销/恢复(已归安石件)
+    // 已归安石件选择/批量撤销/重新操作
     // =========================
     private bool _pickPlacedToUndoMode = false;
+    private readonly HashSet<string> _selectedPlacedIds = new HashSet<string>();
+    private readonly Dictionary<string, OverlapTintHighlighter> _placedSelectionTints =
+        new Dictionary<string, OverlapTintHighlighter>();
+    private GameObject _placedOperationActionPanel;
+    private TMP_Text _placedOperationSelectionCountText;
 
     private struct PickedUndoEntry
     {
@@ -221,8 +226,28 @@ public partial class InteractionPlacementController : MonoBehaviour
         public PickedUndoEntry(PlacementItemData d, int i) { data = d; index = i; }
     }
 
-    // 点选撤销产生的"可恢复"栈(LIFO:最后一次点选撤销,最先恢复)
-    private readonly Stack<PickedUndoEntry> _pickedUndoStack = new();
+    private sealed class PickedUndoBatch
+    {
+        public readonly List<PickedUndoEntry> entries = new List<PickedUndoEntry>();
+    }
+
+    private sealed class PlacedOperationMember
+    {
+        public string placedId;
+        public GameObject instance;
+        public Transform originalParent;
+        public int originalSiblingIndex;
+        public Vector3 originalWorldPosition;
+        public Quaternion originalWorldRotation;
+        public Vector3 originalLocalScale;
+    }
+
+    // 一次多选撤销作为一个批次恢复.
+    private readonly Stack<PickedUndoBatch> _pickedUndoStack = new Stack<PickedUndoBatch>();
+    private readonly List<PlacedOperationMember> _placedOperationMembers =
+        new List<PlacedOperationMember>();
+    private GameObject _placedOperationGroup;
+    private bool _editingPlacedGroup;
 
     private bool _placedVisible = true;
 
@@ -383,13 +408,13 @@ public partial class InteractionPlacementController : MonoBehaviour
 
     private void OnDisable()
     {
+        RestorePlacedOperationForTeardown();
         RestoreRightPanelToList();
 
         // ① 先解除速度面板事件订阅,避免下次启用时重复订阅/泄漏
         UnhookSpeedUI();
 
-        // ✅离开时退出"点选撤销"模式
-        _pickPlacedToUndoMode = false;
+        ExitPlacedSelectionMode(false);
         ClearRepeatUseConfirm();
         DestroyProgressVersionListPanel();
         DestroySaveRemarkPanel();
@@ -442,6 +467,7 @@ public partial class InteractionPlacementController : MonoBehaviour
     // 如果页面切换系统能在"离开时"调用一个事件,可直接绑定这个
     public void UI_OnLeavePage()
     {
+        RestorePlacedOperationForTeardown();
         RestoreRightPanelToList();
 
 
@@ -450,8 +476,7 @@ public partial class InteractionPlacementController : MonoBehaviour
         ClearRepeatUseConfirm();
         DestroyProgressVersionListPanel();
         DestroySaveRemarkPanel();
-        // ✅离开页面时退出"点选撤销"模式,并恢复右侧列表(防残留)
-        _pickPlacedToUndoMode = false;
+        ExitPlacedSelectionMode(false);
         RestoreRightPanelAfterConfirm();
         _cameraControlOverride?.Deactivate();
 
@@ -463,6 +488,13 @@ public partial class InteractionPlacementController : MonoBehaviour
     {
         if (HandleSaveRemarkInputShortcuts())
             return;
+
+        if (_pickPlacedToUndoMode && !_editingPlacedGroup &&
+            !IsTypingInTextInput() && Input.GetKeyDown(KeyCode.Escape))
+        {
+            ExitPlacedSelectionMode(true);
+            return;
+        }
 
         // 点击/拖拽区分
         if (Input.GetMouseButtonDown(0))
@@ -484,7 +516,7 @@ public partial class InteractionPlacementController : MonoBehaviour
                 if (_state == PlacementState.ChoosingPosition)
                     TryPickPosition(upPos);
 
-                // ✅点选撤销模式:点击已归安石件进行撤销
+                // 已归安操作选择模式:点击已归安石件进行单选或多选.
                 else if (_pickPlacedToUndoMode && _state == PlacementState.Placed)
                     TryPickPlacedStone(upPos);
             }
@@ -596,6 +628,8 @@ public partial class InteractionPlacementController : MonoBehaviour
 
     public void UI_BeginChoosePosition()
     {
+        if (_editingPlacedGroup) return;
+        ExitPlacedSelectionMode(false);
         RestoreRightPanelToList();
 
 
@@ -616,6 +650,8 @@ public partial class InteractionPlacementController : MonoBehaviour
 
     public void UI_BeginChooseStone()
     {
+        if (_editingPlacedGroup) return;
+        ExitPlacedSelectionMode(false);
         ClearOverwriteGuard();
         ClearRepeatUseConfirm();
         SetPlacedVisibility(true);
@@ -755,36 +791,41 @@ public partial class InteractionPlacementController : MonoBehaviour
         SetStatusBase("已取消当前归安预览.");
     }
 
-    // [撤销已归安石件]按钮:改为"点选撤销"逻辑(进入/退出点选模式)
+    // 保留原按钮入口.当前行为为进入/退出"已归安石件操作"选择模式.
     public void UI_Undo()
     {
         ClearOverwriteGuard();
         ClearRepeatUseConfirm();
-        // 仅在已归安状态允许点选撤销(避免在预览/选点阶段误触)
+
         if (_state != PlacementState.Placed)
         {
-            SetStatusBase("点选撤销只在[已归安]状态可用.请先完成归安确认.");
+            SetStatusBase("已归安操作只在[已归安]状态可用.请先完成归安确认.");
             return;
         }
 
         if (spawnedById.Count <= 0)
         {
-            SetStatusBase("当前没有已归安石件可撤销.");
+            SetStatusBase("当前没有可以选择的已归安石件.");
             return;
         }
 
-        _pickPlacedToUndoMode = !_pickPlacedToUndoMode;
-
-        SetStatusBase(_pickPlacedToUndoMode
-            ? "点选撤销:请在主模型画面点击一个[已归安石件]进行撤销."
-            : "已退出点选撤销模式.");
+        if (_pickPlacedToUndoMode)
+            ExitPlacedSelectionMode(true);
+        else
+            EnterPlacedSelectionMode();
     }
 
-    // [恢复已撤销石件]按钮:改为"恢复上一步点选撤销"
+    // 保留原按钮入口.恢复上一次整批撤销.
     public void UI_Redo() => RedoPickedUndo();
 
     public void UI_SaveProgress()
     {
+        if (_editingPlacedGroup)
+        {
+            SetStatusBase("请先点击[确认归安]完成已归安石件操作.");
+            return;
+        }
+        ExitPlacedSelectionMode(false);
         ClearOverwriteGuard();
         ClearRepeatUseConfirm();
         DestroyProgressVersionListPanel();
@@ -793,6 +834,11 @@ public partial class InteractionPlacementController : MonoBehaviour
 
     public void UI_LoadProgress()
     {
+        if (_editingPlacedGroup)
+        {
+            SetStatusBase("请先点击[确认归安]完成已归安石件操作.");
+            return;
+        }
         RestoreRightPanelToList();
 
 
@@ -800,7 +846,7 @@ public partial class InteractionPlacementController : MonoBehaviour
         _hasSelectedPoint = false;
         ClearOverwriteGuard();
         ClearRepeatUseConfirm();
-        _pickPlacedToUndoMode = false;
+        ExitPlacedSelectionMode(false);
         DestroySaveRemarkPanel();
         ShowProgressVersionListPanel();
     }
@@ -1146,13 +1192,23 @@ private StoneLoader GetStoneLoader()
 
     private void UpdateUI()
     {
-        if (btnChooseStone != null) btnChooseStone.interactable = _hasSelectedPoint;
-        if (btnConfirm != null) btnConfirm.interactable = (_previewInstance != null && _currentStone != null);
-        if (btnCancelPreview != null) btnCancelPreview.interactable = (_previewInstance != null);
+        bool placedSelectionBusy = _pickPlacedToUndoMode || _editingPlacedGroup;
+        if (btnChoosePosition != null) btnChoosePosition.interactable = !placedSelectionBusy;
+        if (btnChooseStone != null) btnChooseStone.interactable = _hasSelectedPoint && !placedSelectionBusy;
+        if (btnConfirm != null)
+            btnConfirm.interactable =
+                (_previewInstance != null && _currentStone != null) ||
+                (_editingPlacedGroup && _placedOperationGroup != null);
+        if (btnCancelPreview != null)
+            btnCancelPreview.interactable = _previewInstance != null && !_editingPlacedGroup;
 
-        // ⚠️ 这两个按钮现在被你改成"点选撤销/恢复点选撤销",不再使用 _logService 的 Undo/Redo 计数
-        if (btnUndo != null) btnUndo.interactable = (_state == PlacementState.Placed && spawnedById.Count > 0);
-        if (btnRedo != null) btnRedo.interactable = (_pickedUndoStack.Count > 0);
+        if (btnUndo != null)
+            btnUndo.interactable =
+                !_editingPlacedGroup && _state == PlacementState.Placed && spawnedById.Count > 0;
+        if (btnRedo != null)
+            btnRedo.interactable = !_editingPlacedGroup && !_pickPlacedToUndoMode && _pickedUndoStack.Count > 0;
+        if (btnSaveProgress != null) btnSaveProgress.interactable = !placedSelectionBusy;
+        if (btnLoadProgress != null) btnLoadProgress.interactable = !placedSelectionBusy;
     }
 
     private void SetStatusBase(string msg)

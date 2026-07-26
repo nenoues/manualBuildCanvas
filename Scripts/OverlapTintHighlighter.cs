@@ -18,12 +18,24 @@ public class OverlapTintHighlighter : MonoBehaviour
     private static readonly int ColorId = Shader.PropertyToID("_Color");
 
     private readonly List<Renderer> _renderers = new();
-    private MaterialPropertyBlock _mpb;
+    private readonly List<MaterialPropertyBlock> _originalBlocks = new();
+    private readonly List<MaterialPropertyBlock> _tintedBlocks = new();
     private bool _inited;
     private bool _overlapping;
 
     public void Initialize(Color? customOverlapColor = null)
     {
+        if (_inited && _overlapping)
+        {
+            for (int i = 0; i < _renderers.Count; i++)
+            {
+                Renderer renderer = _renderers[i];
+                if (renderer != null)
+                    renderer.SetPropertyBlock(i < _originalBlocks.Count ? _originalBlocks[i] : null);
+            }
+            _overlapping = false;
+        }
+
         if (customOverlapColor.HasValue) overlapColor = customOverlapColor.Value;
 
         _renderers.Clear();
@@ -35,7 +47,24 @@ public class OverlapTintHighlighter : MonoBehaviour
             if (r != null) _renderers.Add(r);
         }
 
-        _mpb ??= new MaterialPropertyBlock();
+        _originalBlocks.Clear();
+        _tintedBlocks.Clear();
+        for (int i = 0; i < _renderers.Count; i++)
+        {
+            var original = new MaterialPropertyBlock();
+            var tinted = new MaterialPropertyBlock();
+            Renderer renderer = _renderers[i];
+            if (renderer != null)
+            {
+                renderer.GetPropertyBlock(original);
+                renderer.GetPropertyBlock(tinted);
+            }
+            tinted.SetColor(BaseColorId, overlapColor);
+            tinted.SetColor(ColorId, overlapColor);
+            _originalBlocks.Add(original);
+            _tintedBlocks.Add(tinted);
+        }
+
         _inited = true;
 
         // 默认先恢复正常
@@ -54,26 +83,21 @@ public class OverlapTintHighlighter : MonoBehaviour
 
         if (!_overlapping)
         {
-            // 清空覆盖,回到原始材质表现(最稳)
+            // 恢复启用高亮前的属性块,避免清空模型原有的运行时材质参数.
             for (int i = 0; i < _renderers.Count; i++)
             {
                 var r = _renderers[i];
                 if (r == null) continue;
-                r.SetPropertyBlock(null);
+                r.SetPropertyBlock(i < _originalBlocks.Count ? _originalBlocks[i] : null);
             }
             return;
         }
-
-        // 覆盖颜色为红(两个字段都写,材质用哪个就哪个生效)
-        _mpb.Clear();
-        _mpb.SetColor(BaseColorId, overlapColor);
-        _mpb.SetColor(ColorId, overlapColor);
 
         for (int i = 0; i < _renderers.Count; i++)
         {
             var r = _renderers[i];
             if (r == null) continue;
-            r.SetPropertyBlock(_mpb);
+            r.SetPropertyBlock(i < _tintedBlocks.Count ? _tintedBlocks[i] : null);
         }
     }
 
@@ -85,8 +109,9 @@ public class OverlapTintHighlighter : MonoBehaviour
         {
             var r = _renderers[i];
             if (r == null) continue;
-            r.SetPropertyBlock(null);
+            r.SetPropertyBlock(i < _originalBlocks.Count ? _originalBlocks[i] : null);
         }
+        _overlapping = false;
     }
 
     private void OnDestroy() => OnDisable();

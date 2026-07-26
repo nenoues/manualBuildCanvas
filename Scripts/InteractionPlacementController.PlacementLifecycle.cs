@@ -11,6 +11,12 @@ public partial class InteractionPlacementController
     // =========================
     private void ConfirmPlacement()
     {
+        if (_editingPlacedGroup)
+        {
+            ConfirmPlacedGroupOperation();
+            return;
+        }
+
         if (_previewInstance == null || _currentStone == null || _logService == null)
         {
             SetStatusBase("确认失败.没有预览对象或缺少归安日志服务.");
@@ -75,6 +81,7 @@ public partial class InteractionPlacementController
 
         // 关键:用你现有的 RecordConfirm(避免 Append 不存在)
         _logService.RecordConfirm(data);
+        _pickedUndoStack.Clear();
 
         SaveSnapshotNow("已确认归安.", data);
 

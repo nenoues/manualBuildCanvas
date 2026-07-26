@@ -371,6 +371,7 @@ public partial class InteractionPlacementController
         if (isInteractionPage)
         {
             _logService?.SetPlacedItemsFromSnapshot(restoredRecords);
+            _pickedUndoStack.Clear();
             _progressResumedExplicitly = true;
             ClearOverwriteGuard();
             _activeProgressVersionTimestamp = snapshot.versionTimestamp;

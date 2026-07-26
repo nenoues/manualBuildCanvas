@@ -193,14 +193,33 @@ public partial class InteractionPlacementController
         return false;
     }
     // =========================
-    // 点选撤销:命中已归安石件
+    // 已归安石件选择与批量操作
     // =========================
+    private void EnterPlacedSelectionMode()
+    {
+        ClearPlacedSelection();
+        _pickPlacedToUndoMode = true;
+        DestroyPlacedOperationActionPanel();
+        UpdateUI();
+        SetStatusBase("已进入已归安石件选择状态.单击选择石件,Ctrl+单击可多选或取消选择,按Esc退出.");
+    }
+
+    private void ExitPlacedSelectionMode(bool showStatus)
+    {
+        _pickPlacedToUndoMode = false;
+        ClearPlacedSelection();
+        DestroyPlacedOperationActionPanel();
+        UpdateUI();
+        if (showStatus)
+            SetStatusBase("已退出已归安石件选择状态.");
+    }
+
     private void TryPickPlacedStone(Vector2 screenPos)
     {
         if (_logService == null)
         {
-            SetStatusBase("缺少归安日志服务,无法点选撤销.");
-            _pickPlacedToUndoMode = false;
+            SetStatusBase("缺少归安日志服务,无法选择已归安石件.");
+            ExitPlacedSelectionMode(false);
             return;
         }
 
@@ -225,7 +244,8 @@ public partial class InteractionPlacementController
 
             if (TryGetPlacedIdFromHit(h.transform, out var placedId))
             {
-                UndoPickedPlacedById(placedId);
+                bool additive = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
+                SelectPlacedStone(placedId, additive);
                 return;
             }
         }
@@ -251,55 +271,163 @@ public partial class InteractionPlacementController
         return false;
     }
 
-    /// <summary>
-    /// 点选撤销:移除指定已归安石件,并把它压入 _pickedUndoStack,供"恢复已撤销石件"使用.
-    /// 说明:这里不再调用 _logService.TryUndo/TryRedo,而是直接基于 PlacedItems 做一次"移除/插入",再用 SetPlacedItemsFromSnapshot 覆盖回去.
-    /// </summary>
-    private void UndoPickedPlacedById(string placedId)
+    private void SelectPlacedStone(string placedId, bool additive)
     {
-        _pickPlacedToUndoMode = false;
-
-        if (_logService == null)
-        {
-            SetStatusBase("缺少归安日志服务,无法点选撤销.");
+        if (string.IsNullOrWhiteSpace(placedId) || !spawnedById.ContainsKey(placedId))
             return;
+
+        if (!additive)
+        {
+            var previous = new List<string>(_selectedPlacedIds);
+            for (int i = 0; i < previous.Count; i++)
+            {
+                if (previous[i] != placedId)
+                    SetPlacedStoneSelected(previous[i], false);
+            }
         }
 
-        // 从当前日志列表里找到对应数据(用副本操作,保证顺序稳定)
-        var items = new List<PlacementItemData>(_logService.PlacedItems);
-        int index = items.FindIndex(x => x != null && x.id == placedId);
-        if (index < 0)
-        {
-            SetStatusBase($"点选撤销失败:日志中找不到编号为{placedId}的归安石件.");
-            return;
-        }
-
-        var removed = items[index];
-        items.RemoveAt(index);
-
-        // 1) 场景里删掉
-        if (spawnedById.TryGetValue(placedId, out var go) && go != null)
-            DetachPageItemBeforeDestroy(go);
-        spawnedById.Remove(placedId);
-
-        // 2) 覆盖日志(同时等价于"重置"内部 undo/redo 计数)
-        _logService.SetPlacedItemsFromSnapshot(items);
-        ClearRepeatUseConfirm();
-
-        // 3) 放入"可恢复栈"
-        _pickedUndoStack.Push(new PickedUndoEntry(removed, index));
-
-        SaveSnapshotNow("点选撤销成功.");
-        SetState(PlacementState.Placed);
-        BuildStoneList();
+        bool selected = _selectedPlacedIds.Contains(placedId);
+        if (additive || !selected)
+            SetPlacedStoneSelected(placedId, additive ? !selected : true);
+        RefreshPlacedOperationActionPanel();
+        SetStatusBase("已选择" + _selectedPlacedIds.Count + "件已归安石件,可继续Ctrl+单击多选.");
     }
 
-    /// <summary>
-    /// 恢复上一步点选撤销(LIFO)
-    /// </summary>
+    private void SetPlacedStoneSelected(string placedId, bool selected)
+    {
+        if (!spawnedById.TryGetValue(placedId, out GameObject instance) || instance == null)
+        {
+            _selectedPlacedIds.Remove(placedId);
+            return;
+        }
+
+        OverlapTintHighlighter tint;
+        if (selected)
+        {
+            _selectedPlacedIds.Add(placedId);
+            tint = instance.GetComponent<OverlapTintHighlighter>();
+            if (tint == null) tint = instance.AddComponent<OverlapTintHighlighter>();
+            tint.Initialize(new Color(0.20f, 0.72f, 1f, 1f));
+            tint.SetOverlapping(true, true);
+            _placedSelectionTints[placedId] = tint;
+            return;
+        }
+
+        _selectedPlacedIds.Remove(placedId);
+        if (_placedSelectionTints.TryGetValue(placedId, out tint) && tint != null)
+            tint.SetOverlapping(false, true);
+        _placedSelectionTints.Remove(placedId);
+    }
+
+    private void ClearPlacedSelection()
+    {
+        foreach (KeyValuePair<string, OverlapTintHighlighter> pair in _placedSelectionTints)
+        {
+            if (pair.Value != null) pair.Value.SetOverlapping(false, true);
+        }
+        _placedSelectionTints.Clear();
+        _selectedPlacedIds.Clear();
+    }
+
+    private void RefreshPlacedOperationActionPanel()
+    {
+        if (_selectedPlacedIds.Count <= 0)
+        {
+            DestroyPlacedOperationActionPanel();
+            return;
+        }
+
+        if (_placedOperationActionPanel == null)
+        {
+            RectTransform root = GetDynamicUiRoot();
+            if (root == null)
+            {
+                SetStatusBase("无法创建已归安操作页面:找不到画布.");
+                return;
+            }
+
+            Vector2 size = new Vector2(300f, 132f);
+            RectTransform panel = CreateRuntimePanel("PlacedStoneOperationPanel", root, size, btnUndo);
+            _placedOperationActionPanel = panel.gameObject;
+            _placedOperationSelectionCountText = CreateRuntimeText(
+                panel,
+                "SelectedCount",
+                "",
+                18,
+                TextAlignmentOptions.Left,
+                new Rect(14, -12, size.x - 28f, 30f));
+            CreateRuntimeButton(panel, "UndoSelected", "撤销", new Rect(14, -62, 126, 44), UndoSelectedPlacedStones);
+            CreateRuntimeButton(panel, "OperateSelected", "操作", new Rect(160, -62, 126, 44), BeginPlacedGroupOperation);
+        }
+
+        if (_placedOperationSelectionCountText != null)
+            _placedOperationSelectionCountText.text = "已选择石件:" + _selectedPlacedIds.Count + "件";
+    }
+
+    private void DestroyPlacedOperationActionPanel()
+    {
+        if (_placedOperationActionPanel != null)
+            Destroy(_placedOperationActionPanel);
+        _placedOperationActionPanel = null;
+        _placedOperationSelectionCountText = null;
+    }
+
+    private void UndoSelectedPlacedStones()
+    {
+        if (_logService == null || _selectedPlacedIds.Count <= 0)
+        {
+            SetStatusBase("没有选中可以撤销的已归安石件.");
+            return;
+        }
+
+        var items = new List<PlacementItemData>(_logService.PlacedItems);
+        var batch = new PickedUndoBatch();
+        for (int i = 0; i < items.Count; i++)
+        {
+            PlacementItemData item = items[i];
+            if (item != null && _selectedPlacedIds.Contains(item.id))
+                batch.entries.Add(new PickedUndoEntry(item, i));
+        }
+
+        if (batch.entries.Count <= 0)
+        {
+            SetStatusBase("撤销失败:归安记录中找不到选中的石件.");
+            return;
+        }
+
+        batch.entries.Sort((a, b) => b.index.CompareTo(a.index));
+        ClearPlacedSelection();
+        DestroyPlacedOperationActionPanel();
+        _pickPlacedToUndoMode = false;
+
+        for (int i = 0; i < batch.entries.Count; i++)
+        {
+            PickedUndoEntry entry = batch.entries[i];
+            if (entry.index >= 0 && entry.index < items.Count)
+                items.RemoveAt(entry.index);
+
+            string placedId = entry.data != null ? entry.data.id : null;
+            if (!string.IsNullOrEmpty(placedId) &&
+                spawnedById.TryGetValue(placedId, out GameObject instance) &&
+                instance != null)
+            {
+                DetachPageItemBeforeDestroy(instance);
+            }
+            if (!string.IsNullOrEmpty(placedId)) spawnedById.Remove(placedId);
+        }
+
+        batch.entries.Sort((a, b) => a.index.CompareTo(b.index));
+        _pickedUndoStack.Push(batch);
+        _logService.SetPlacedItemsFromSnapshot(items);
+        ClearRepeatUseConfirm();
+        SetState(PlacementState.Placed);
+        BuildStoneList();
+        SaveSnapshotNow("已撤销" + batch.entries.Count + "件已归安石件,归安记录已更新.");
+    }
+
     private void RedoPickedUndo()
     {
-        _pickPlacedToUndoMode = false;
+        ExitPlacedSelectionMode(false);
 
         if (_logService == null)
         {
@@ -309,67 +437,307 @@ public partial class InteractionPlacementController
 
         if (_pickedUndoStack.Count <= 0)
         {
-            SetStatusBase("没有可恢复的点选撤销记录.");
+            SetStatusBase("没有可以恢复的已归安石件撤销记录.");
             return;
         }
 
-        var entry = _pickedUndoStack.Pop();
-        var data = entry.data;
-        if (data == null)
+        PickedUndoBatch batch = _pickedUndoStack.Peek();
+        if (batch == null || batch.entries.Count <= 0)
         {
-            SetStatusBase("恢复失败:记录数据为空.");
+            _pickedUndoStack.Pop();
+            SetStatusBase("恢复失败:批次记录为空.");
             return;
         }
 
-        if (spawnedById.ContainsKey(data.id))
+        var stones = new Dictionary<string, StoneInfo>();
+        for (int i = 0; i < batch.entries.Count; i++)
         {
-            SetStatusBase("恢复失败:场景中已经存在相同编号的已归安石件.");
-            return;
-        }
-
-        // 1) 确保 Prefab 可用
-        var stone = Stones.Find(s => s != null && s.Id == data.stoneId);
-        if (stone == null)
-        {
-            SetStatusBase($"恢复失败:找不到石件编号为{data.stoneId}的石件信息.");
-            return;
-        }
-
-        if (stone.Prefab == null)
-        {
-            var loader = GetStoneLoader();
-            if (loader == null || loader.EnsurePrefabLoaded(stone) == null)
+            PlacementItemData data = batch.entries[i].data;
+            if (data == null)
             {
-                SetStatusBase($"恢复失败:石件编号为{data.stoneId}的模型尚未加载,并且加载失败.");
+                SetStatusBase("恢复失败:批次中存在空记录.");
+                return;
+            }
+
+            if (spawnedById.ContainsKey(data.id))
+            {
+                SetStatusBase("恢复失败:场景中已经存在编号为" + data.id + "的已归安石件.");
+                return;
+            }
+
+            StoneInfo stone = Stones.Find(s => s != null && s.Id == data.stoneId);
+            if (stone == null)
+            {
+                SetStatusBase("恢复失败:找不到石件编号为" + data.stoneId + "的石件信息.");
+                return;
+            }
+
+            if (stone.Prefab == null)
+            {
+                StoneLoader loader = GetStoneLoader();
+                if (loader == null || loader.EnsurePrefabLoaded(stone) == null)
+                {
+                    SetStatusBase("恢复失败:石件编号为" + data.stoneId + "的模型加载失败.");
+                    return;
+                }
+            }
+            stones[data.id] = stone;
+        }
+
+        _pickedUndoStack.Pop();
+        Transform parent = GetPageProgressScanRoot();
+        if (parent == null)
+        {
+            _pickedUndoStack.Push(batch);
+            SetStatusBase("恢复失败:未配置归安扫描层级.");
+            return;
+        }
+        var items = new List<PlacementItemData>(_logService.PlacedItems);
+        for (int i = 0; i < batch.entries.Count; i++)
+        {
+            PickedUndoEntry entry = batch.entries[i];
+            PlacementItemData data = entry.data;
+            StoneInfo stone = stones[data.id];
+            GameObject instance = Instantiate(stone.Prefab, parent);
+            instance.name = data.id;
+            instance.transform.position = data.worldPosition;
+            instance.transform.rotation = Quaternion.Euler(data.worldRotationEuler);
+            instance.transform.localScale = data.localScale == Vector3.zero ? Vector3.one : data.localScale;
+            RegisterPagePlacedItem(instance, stone, data.guid, data.id);
+            ApplyLayerRecursive(instance.transform, LayerMask.NameToLayer(stoneLayerName));
+            EnsureStoneMeshColliders(instance);
+            instance.SetActive(_placedVisible);
+            spawnedById[data.id] = instance;
+
+            int insertIndex = Mathf.Clamp(entry.index, 0, items.Count);
+            items.Insert(insertIndex, data);
+        }
+
+        _logService.SetPlacedItemsFromSnapshot(items);
+        ClearRepeatUseConfirm();
+        SetState(PlacementState.Placed);
+        BuildStoneList();
+        SaveSnapshotNow("已恢复" + batch.entries.Count + "件已归安石件.");
+    }
+
+    private void BeginPlacedGroupOperation()
+    {
+        if (_selectedPlacedIds.Count <= 0 || _logService == null)
+        {
+            SetStatusBase("请先选择需要操作的已归安石件.");
+            return;
+        }
+
+        Transform parent = GetPageProgressScanRoot();
+        if (parent == null) parent = modelRootObject;
+        if (parent == null)
+        {
+            SetStatusBase("无法开始操作:未配置归安扫描层级.");
+            return;
+        }
+
+        var selectedIds = new List<string>(_selectedPlacedIds);
+        _placedOperationMembers.Clear();
+        for (int i = 0; i < selectedIds.Count; i++)
+        {
+            string placedId = selectedIds[i];
+            if (!spawnedById.TryGetValue(placedId, out GameObject instance) ||
+                instance == null ||
+                FindPlacementRecord(placedId) == null)
+                continue;
+
+            _placedOperationMembers.Add(new PlacedOperationMember
+            {
+                placedId = placedId,
+                instance = instance,
+                originalParent = instance.transform.parent,
+                originalSiblingIndex = instance.transform.GetSiblingIndex(),
+                originalWorldPosition = instance.transform.position,
+                originalWorldRotation = instance.transform.rotation,
+                originalLocalScale = instance.transform.localScale
+            });
+        }
+
+        if (_placedOperationMembers.Count <= 0)
+        {
+            SetStatusBase("无法开始操作:没有找到有效的已归安石件.");
+            return;
+        }
+
+        Vector3 center = CalculatePlacedOperationCenter(_placedOperationMembers);
+        _placedOperationGroup = new GameObject("PlacedStoneOperationGroup");
+        _placedOperationGroup.transform.SetParent(parent, false);
+        _placedOperationGroup.transform.position = center;
+        _placedOperationGroup.transform.localRotation = Quaternion.identity;
+        _placedOperationGroup.transform.localScale = Vector3.one;
+
+        ClearPlacedSelection();
+        DestroyPlacedOperationActionPanel();
+        _pickPlacedToUndoMode = false;
+
+        for (int i = 0; i < _placedOperationMembers.Count; i++)
+            _placedOperationMembers[i].instance.transform.SetParent(_placedOperationGroup.transform, true);
+
+        _editingPlacedGroup = true;
+        _previewInstance = _placedOperationGroup;
+        _previewManipulator = _placedOperationGroup.AddComponent<StoneManipulator>();
+        _previewManipulator.Configure(modelRootObject, modelCamera, manipulationSpace, _baseLocalToWorld);
+        ApplyManipulatorSpeed(_previewManipulator);
+
+        if (overlapTintPreview)
+        {
+            _previewTint = _placedOperationGroup.AddComponent<OverlapTintHighlighter>();
+            _previewTint.Initialize(overlapTintColor);
+            _previewTint.SetOverlapping(false, true);
+        }
+
+        ClearOverlapConfirmArm();
+        _isOverlapping = false;
+        SetState(PlacementState.PreviewManipulating);
+        EnablePreviewManipulation(true);
+        ShowRightSpeedPanel();
+        SetStatusBase("正在整体操作" + _placedOperationMembers.Count + "件已归安石件,组内相对位置保持不变.");
+    }
+
+    private static Vector3 CalculatePlacedOperationCenter(List<PlacedOperationMember> members)
+    {
+        bool hasBounds = false;
+        Bounds bounds = default;
+        Vector3 sum = Vector3.zero;
+        int instanceCount = 0;
+
+        for (int i = 0; i < members.Count; i++)
+        {
+            GameObject instance = members[i].instance;
+            if (instance == null) continue;
+            sum += instance.transform.position;
+            instanceCount++;
+
+            Renderer[] renderers = instance.GetComponentsInChildren<Renderer>(true);
+            for (int j = 0; j < renderers.Length; j++)
+            {
+                Renderer renderer = renderers[j];
+                if (renderer == null) continue;
+                if (!hasBounds)
+                {
+                    bounds = renderer.bounds;
+                    hasBounds = true;
+                }
+                else
+                {
+                    bounds.Encapsulate(renderer.bounds);
+                }
+            }
+        }
+
+        if (hasBounds) return bounds.center;
+        return instanceCount > 0 ? sum / instanceCount : Vector3.zero;
+    }
+
+    private void ConfirmPlacedGroupOperation()
+    {
+        if (!_editingPlacedGroup || _placedOperationGroup == null || _logService == null)
+        {
+            SetStatusBase("确认失败:没有正在操作的已归安石件组.");
+            return;
+        }
+
+        if (enableLiveOverlapCheck)
+            _isOverlapping = ComputePreviewOverlapSuspect();
+
+        if (_isOverlapping && requireSecondConfirmWhenOverlap)
+        {
+            if (!_overlapConfirmArmed || !IsPreviewUnchangedSinceArmed())
+            {
+                _overlapConfirmArmed = true;
+                _overlapArmedLocalPos = _placedOperationGroup.transform.localPosition;
+                _overlapArmedLocalRot = _placedOperationGroup.transform.localRotation;
+                ApplyOverlapTint(true);
+                SetStatusBase("检测到石件组与外部石件重叠,[确认归安]需要再次确认.");
                 return;
             }
         }
 
-        // 2) 实例化回场景
+        EnablePreviewManipulation(false);
+        if (_previewTint != null) _previewTint.SetOverlapping(false, true);
+
         Transform parent = GetPageProgressScanRoot();
-        var go = Instantiate(stone.Prefab, parent);
-        go.name = data.id;
-        go.transform.position = data.worldPosition;
-        go.transform.rotation = Quaternion.Euler(data.worldRotationEuler);
-        go.transform.localScale = data.localScale == Vector3.zero ? Vector3.one : data.localScale;
-        RegisterPagePlacedItem(go, stone, data.guid, data.id);
-
-        ApplyLayerRecursive(go.transform, LayerMask.NameToLayer(stoneLayerName));
-        EnsureStoneMeshColliders(go);
-        go.SetActive(_placedVisible);
-
-        spawnedById[data.id] = go;
-
-        // 3) 把数据插回日志列表(尽量插回原 index)
+        if (parent == null) parent = modelRootObject;
+        if (parent == null)
+        {
+            SetStatusBase("确认失败:归安扫描层级已经失效.");
+            return;
+        }
         var items = new List<PlacementItemData>(_logService.PlacedItems);
-        int insertIndex = Mathf.Clamp(entry.index, 0, items.Count);
-        items.Insert(insertIndex, data);
-        _logService.SetPlacedItemsFromSnapshot(items);
-        ClearRepeatUseConfirm();
+        int updatedCount = 0;
+        for (int i = 0; i < _placedOperationMembers.Count; i++)
+        {
+            PlacedOperationMember member = _placedOperationMembers[i];
+            if (member.instance == null) continue;
 
-        SaveSnapshotNow("恢复成功.");
+            member.instance.transform.SetParent(parent, true);
+            PlacementItemData data = items.Find(value => value != null && value.id == member.placedId);
+            if (data == null) continue;
+
+            data.worldPosition = member.instance.transform.position;
+            data.worldRotationEuler = member.instance.transform.rotation.eulerAngles;
+            data.localPosition = member.instance.transform.localPosition;
+            data.localRotationEuler = member.instance.transform.localEulerAngles;
+            data.localScale = member.instance.transform.localScale;
+            updatedCount++;
+        }
+
+        GameObject group = _placedOperationGroup;
+        _editingPlacedGroup = false;
+        _placedOperationGroup = null;
+        _placedOperationMembers.Clear();
+        _previewInstance = null;
+        _previewManipulator = null;
+        _previewTint = null;
+        ClearOverlapConfirmArm();
+        _isOverlapping = false;
+        if (group != null) Destroy(group);
+
+        _logService.SetPlacedItemsFromSnapshot(items);
+        _pickedUndoStack.Clear();
+        ClearRepeatUseConfirm();
         SetState(PlacementState.Placed);
+        RestoreRightPanelAfterConfirm();
         BuildStoneList();
+        SaveSnapshotNow("已调整" + updatedCount + "件石件,独立归安记录已更新.");
+    }
+
+    private void RestorePlacedOperationForTeardown()
+    {
+        if (!_editingPlacedGroup) return;
+
+        EnablePreviewManipulation(false);
+        if (_previewTint != null) _previewTint.SetOverlapping(false, true);
+        for (int i = 0; i < _placedOperationMembers.Count; i++)
+        {
+            PlacedOperationMember member = _placedOperationMembers[i];
+            if (member.instance == null) continue;
+            member.instance.transform.SetParent(member.originalParent, true);
+            member.instance.transform.position = member.originalWorldPosition;
+            member.instance.transform.rotation = member.originalWorldRotation;
+            member.instance.transform.localScale = member.originalLocalScale;
+            if (member.originalParent != null)
+                member.instance.transform.SetSiblingIndex(
+                    Mathf.Clamp(member.originalSiblingIndex, 0, member.originalParent.childCount - 1));
+        }
+
+        GameObject group = _placedOperationGroup;
+        _editingPlacedGroup = false;
+        _placedOperationGroup = null;
+        _placedOperationMembers.Clear();
+        _previewInstance = null;
+        _previewManipulator = null;
+        _previewTint = null;
+        ClearOverlapConfirmArm();
+        _isOverlapping = false;
+        if (group != null) Destroy(group);
+        RestoreRightPanelToList();
+        SetState(PlacementState.Placed);
     }
 
 
