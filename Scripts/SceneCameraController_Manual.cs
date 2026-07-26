@@ -2,10 +2,12 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 
 [DisallowMultipleComponent]
+[DefaultExecutionOrder(10000)]
 [AddComponentMenu("交互归安/手动场景相机控制器")]
 public class SceneCameraController_Manual : MonoBehaviour
 {
     private const string DefaultControlHint = "[交互归安相机控制已生效]\nW/A/S/D: 前后左右移动\nQ/E: 上下移动\n右键拖动: 旋转视角\n中键拖动: 平移视角\nShift: 加速移动\nP: 选择旋转中心(双击模型)";
+    private const string CameraSpeedPrefsKey = "InteractionPlacementCameraSpeed01";
 
     [Header("移动设置")]
     public float moveSpeed = 10f;
@@ -36,8 +38,18 @@ public class SceneCameraController_Manual : MonoBehaviour
     public Vector2 hintOffset = new Vector2(1660f, 20f);
     public Vector2 hintSize = new Vector2(360f, 160f);
 
+    [Header("观察速度控制条(运行时生成)")]
+    [SerializeField] private bool showCameraSpeedSlider = true;
+    [SerializeField, Range(0f, 1f)] private float defaultCameraSpeed01 = 0.5f;
+    [SerializeField] private float minCameraSpeedMultiplier = 0.1f;
+    [SerializeField] private float maxCameraSpeedMultiplier = 2.0f;
+    [SerializeField] private float cameraSpeedPanelWidth = 72f;
+    [SerializeField] private float cameraSpeedPanelGap = 6f;
+
     private InteractionPlacementController _controller;
     private GUIStyle _hintStyle;
+    private GUIStyle _speedTitleStyle;
+    private GUIStyle _speedPercentStyle;
     private Vector3 _lastMousePosition;
     private float _pitch;
     private float _yaw;
@@ -50,8 +62,25 @@ public class SceneCameraController_Manual : MonoBehaviour
     private Vector2 _lastLeftClickPosition;
     private string _runtimeHint = "当前为默认旋转模式:绕相机自身旋转.";
     private GameObject _pivotMarker;
+    private float _cameraSpeed01 = 0.5f;
 
     private Camera ActiveCamera => _controller != null ? _controller.modelCamera : null;
+    private bool IsInteractionPageActive =>
+        _controller != null && _controller.IsInteractionPageVisibleForCameraControl();
+    private float CameraSpeedMultiplier
+    {
+        get
+        {
+            // 兼容旧场景/Prefab中新增序列化字段尚未写入而得到零值的情况.
+            float minMultiplier = minCameraSpeedMultiplier > 0f
+                ? minCameraSpeedMultiplier
+                : 0.1f;
+            float maxMultiplier = maxCameraSpeedMultiplier > minMultiplier
+                ? maxCameraSpeedMultiplier
+                : 2f;
+            return Mathf.Lerp(minMultiplier, maxMultiplier, Mathf.Clamp01(_cameraSpeed01));
+        }
+    }
 
     private void Awake()
     {
@@ -66,6 +95,9 @@ public class SceneCameraController_Manual : MonoBehaviour
         _controller = GetComponent<InteractionPlacementController>();
         if (_controller == null)
             _controller = FindObjectOfType<InteractionPlacementController>(true);
+
+        _cameraSpeed01 = Mathf.Clamp01(
+            PlayerPrefs.GetFloat(CameraSpeedPrefsKey, defaultCameraSpeed01));
     }
 
     private void Start()
@@ -86,6 +118,8 @@ public class SceneCameraController_Manual : MonoBehaviour
     {
         _isChoosingPivot = false;
         SetPivotMarkerVisible(false);
+        PlayerPrefs.SetFloat(CameraSpeedPrefsKey, _cameraSpeed01);
+        PlayerPrefs.Save();
     }
 
     private void OnDestroy()
@@ -96,7 +130,11 @@ public class SceneCameraController_Manual : MonoBehaviour
 
     private void Update()
     {
-        if (ActiveCamera == null) return;
+        if (ActiveCamera == null || !IsInteractionPageActive)
+        {
+            _lastMousePosition = Input.mousePosition;
+            return;
+        }
 
         if (InteractionPlacementController.IsTypingInTextInput())
         {
@@ -199,6 +237,7 @@ public class SceneCameraController_Manual : MonoBehaviour
         if (cam == null) return;
 
         float currentSpeed = Input.GetKey(KeyCode.LeftShift) ? shiftMoveSpeed : moveSpeed;
+        currentSpeed *= CameraSpeedMultiplier;
         currentSpeed *= Time.deltaTime;
 
         Vector3 moveDirection = Vector3.zero;
@@ -227,7 +266,8 @@ public class SceneCameraController_Manual : MonoBehaviour
         if (Input.GetMouseButton(2))
         {
             Vector3 mouseDelta = Input.mousePosition - _lastMousePosition;
-            Vector3 panDirection = new Vector3(-mouseDelta.x, -mouseDelta.y, 0f) * panSpeed * Time.deltaTime;
+            Vector3 panDirection = new Vector3(-mouseDelta.x, -mouseDelta.y, 0f) *
+                                   panSpeed * CameraSpeedMultiplier * Time.deltaTime;
             cam.transform.position += cam.transform.rotation * panDirection;
 
             if (_hasCustomPivot)
@@ -238,12 +278,27 @@ public class SceneCameraController_Manual : MonoBehaviour
 
         if (Input.GetMouseButton(1))
         {
-            Vector3 mouseDelta = Input.mousePosition - _lastMousePosition;
+            Vector3 pixelDelta = Input.mousePosition - _lastMousePosition;
+            float mouseX = Input.GetAxisRaw("Mouse X");
+            float mouseY = Input.GetAxisRaw("Mouse Y");
+
+            // 项目原公共相机控制器使用Mouse X/Mouse Y.优先沿用同一输入源,
+            // 在轴输入不可用时再回退到屏幕像素差值.
+            if (Mathf.Abs(mouseX) <= 0.00001f && Mathf.Abs(mouseY) <= 0.00001f)
+            {
+                mouseX = pixelDelta.x;
+                mouseY = pixelDelta.y;
+            }
+
+            float currentRotationSpeed = rotationSpeed * CameraSpeedMultiplier;
 
             if (_hasCustomPivot)
             {
-                float yawDelta = mouseDelta.x * rotationSpeed;
-                float nextPitch = Mathf.Clamp(_pitch - mouseDelta.y * rotationSpeed, minXRotation, maxXRotation);
+                float yawDelta = mouseX * currentRotationSpeed;
+                float nextPitch = Mathf.Clamp(
+                    _pitch - mouseY * currentRotationSpeed,
+                    minXRotation,
+                    maxXRotation);
                 float pitchDelta = nextPitch - _pitch;
 
                 Quaternion yawRot = Quaternion.AngleAxis(yawDelta, Vector3.up);
@@ -260,8 +315,8 @@ public class SceneCameraController_Manual : MonoBehaviour
             }
             else
             {
-                _yaw += mouseDelta.x * rotationSpeed;
-                _pitch -= mouseDelta.y * rotationSpeed;
+                _yaw += mouseX * currentRotationSpeed;
+                _pitch -= mouseY * currentRotationSpeed;
                 _pitch = Mathf.Clamp(_pitch, minXRotation, maxXRotation);
 
                 Quaternion rotation = Quaternion.Euler(_pitch, _yaw, 0f);
@@ -380,12 +435,84 @@ public class SceneCameraController_Manual : MonoBehaviour
 
     private void OnGUI()
     {
-        if (!showControlHint || !enabled) return;
+        if (!enabled || !IsInteractionPageActive ||
+            (!showControlHint && !showCameraSpeedSlider))
+            return;
 
-        _hintStyle ??= CreateHintStyle();
-        var rect = new Rect(hintOffset.x, hintOffset.y, hintSize.x, hintSize.y);
-        GUI.Box(rect, GUIContent.none);
-        GUI.Label(rect, GetHintText(), _hintStyle);
+        Rect hintRect = GetRuntimeHintRect();
+        if (showControlHint)
+        {
+            _hintStyle ??= CreateHintStyle();
+            GUI.Box(hintRect, GUIContent.none);
+            GUI.Label(hintRect, GetHintText(), _hintStyle);
+        }
+
+        if (showCameraSpeedSlider)
+            DrawCameraSpeedSlider(hintRect);
+    }
+
+    private Rect GetRuntimeHintRect()
+    {
+        float width = Mathf.Max(120f, hintSize.x);
+        float height = Mathf.Max(120f, hintSize.y);
+        float reservedWidth = showCameraSpeedSlider
+            ? Mathf.Max(54f, cameraSpeedPanelWidth) + Mathf.Max(0f, cameraSpeedPanelGap)
+            : 0f;
+        float maxX = Mathf.Max(8f, Screen.width - width - reservedWidth - 8f);
+        float maxY = Mathf.Max(8f, Screen.height - height - 8f);
+        return new Rect(
+            Mathf.Clamp(hintOffset.x, 8f, maxX),
+            Mathf.Clamp(hintOffset.y, 8f, maxY),
+            width,
+            height);
+    }
+
+    private void DrawCameraSpeedSlider(Rect hintRect)
+    {
+        float width = Mathf.Max(54f, cameraSpeedPanelWidth);
+        float gap = Mathf.Max(0f, cameraSpeedPanelGap);
+        var panelRect = new Rect(hintRect.xMax + gap, hintRect.y, width, hintRect.height);
+        GUI.Box(panelRect, GUIContent.none);
+
+        _speedTitleStyle ??= new GUIStyle(GUI.skin.label)
+        {
+            alignment = TextAnchor.UpperCenter,
+            wordWrap = true,
+            fontSize = 14,
+            normal = { textColor = Color.white }
+        };
+        _speedPercentStyle ??= new GUIStyle(GUI.skin.label)
+        {
+            alignment = TextAnchor.MiddleCenter,
+            fontSize = 14,
+            normal = { textColor = Color.white }
+        };
+
+        GUI.Label(
+            new Rect(panelRect.x + 4f, panelRect.y + 8f, panelRect.width - 8f, 38f),
+            "观察\n速度",
+            _speedTitleStyle);
+
+        float sliderTop = panelRect.y + 48f;
+        float sliderHeight = Mathf.Max(34f, panelRect.height - 82f);
+        var sliderRect = new Rect(
+            panelRect.center.x - 10f,
+            sliderTop,
+            20f,
+            sliderHeight);
+
+        float nextValue = GUI.VerticalSlider(sliderRect, _cameraSpeed01, 1f, 0f);
+        if (!Mathf.Approximately(nextValue, _cameraSpeed01))
+        {
+            _cameraSpeed01 = Mathf.Clamp01(nextValue);
+            PlayerPrefs.SetFloat(CameraSpeedPrefsKey, _cameraSpeed01);
+        }
+
+        int percent = Mathf.RoundToInt(_cameraSpeed01 * 100f);
+        GUI.Label(
+            new Rect(panelRect.x + 4f, panelRect.yMax - 30f, panelRect.width - 8f, 24f),
+            percent + "%",
+            _speedPercentStyle);
     }
 
     private string GetHintText()

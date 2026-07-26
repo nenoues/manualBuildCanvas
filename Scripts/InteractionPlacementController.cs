@@ -426,18 +426,29 @@ public partial class InteractionPlacementController : MonoBehaviour
 
     private void LateUpdate()
     {
+        bool pageVisible = IsPageVisible();
+        if (!pageVisible)
+        {
+            // 不论是否配置离开页面时隐藏石件,相机替换控制都必须立即退出,
+            // 避免交互归安的速度控制影响其他页面.
+            _cameraControlOverride?.Deactivate();
+
+            if (autoHideWhenInvisible && !_preparedForLeave && hidePlacedOnLeave)
+                PrepareForLeaveIfNeeded();
+
+            return;
+        }
+
+        // 页面重新显示但没有触发OnEnable时也能恢复交互归安专用相机控制.
+        _cameraControlOverride?.Activate(modelCamera);
+
         if (!autoHideWhenInvisible) return;
 
-        if (!_preparedForLeave && !IsPageVisible())
-        {
-            if (hidePlacedOnLeave) PrepareForLeaveIfNeeded();
-        }
-        else if (_preparedForLeave && IsPageVisible())
+        if (_preparedForLeave)
         {
             _preparedForLeave = false;
             if (showPlacedOnEnter) SetPlacedVisibility(true);
             RefreshControlsHintUI();
-            _cameraControlOverride?.Activate(modelCamera);
         }
     }
 
@@ -1156,6 +1167,11 @@ private StoneLoader GetStoneLoader()
         return _state != PlacementState.ChoosingPosition &&
                _state != PlacementState.ChoosingStone &&
                _state != PlacementState.PreviewManipulating;
+    }
+
+    public bool IsInteractionPageVisibleForCameraControl()
+    {
+        return IsPageVisible();
     }
 
     private void RefreshControlsHintUI()

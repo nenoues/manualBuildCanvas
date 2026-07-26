@@ -46,7 +46,10 @@ public class InteractionCameraControlOverride : MonoBehaviour
 
         _disabledControllers.Clear();
 
-        var behaviours = cam.GetComponents<MonoBehaviour>();
+        // 冲突控制器不一定与目标相机挂在同一个物体上.
+        // 这里也要处理暂时处于未激活层级中的控制器,否则它们稍后随页面或相机
+        // 激活时仍会写入相机旋转,覆盖交互归安速度条产生的结果.
+        var behaviours = FindObjectsOfType<MonoBehaviour>(true);
         for (int i = 0; i < behaviours.Length; i++)
         {
             var behaviour = behaviours[i];
