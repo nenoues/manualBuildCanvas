@@ -602,6 +602,33 @@ public static class AsyncStoneObjImporter
         if (material.HasProperty("_BaseColor")) material.SetColor("_BaseColor", color);
         if (material.HasProperty("_Color")) material.SetColor("_Color", color);
 
+        // 石件扫描模型经常是带开放边界的单层表面.默认背面剔除会导致摄像机
+        // 转到表面背侧时局部网格消失,因此仅对交互归安运行时创建的石件材质
+        // 开启双面显示,不影响场景主模型及其他模块的材质.
+        ConfigureDoubleSided(material);
+
         return material;
+    }
+
+    private static void ConfigureDoubleSided(Material material)
+    {
+        if (material == null) return;
+
+        material.doubleSidedGI = true;
+
+        if (material.HasProperty("_Cull"))
+            material.SetInt("_Cull", (int)CullMode.Off);
+
+        // HDRP使用独立的双面开关和前向剔除属性.
+        if (material.HasProperty("_DoubleSidedEnable"))
+            material.SetFloat("_DoubleSidedEnable", 1f);
+        if (material.HasProperty("_DoubleSidedNormalMode"))
+            material.SetFloat("_DoubleSidedNormalMode", 1f);
+        if (material.HasProperty("_CullMode"))
+            material.SetInt("_CullMode", (int)CullMode.Off);
+        if (material.HasProperty("_CullModeForward"))
+            material.SetInt("_CullModeForward", (int)CullMode.Off);
+
+        material.EnableKeyword("_DOUBLESIDED_ON");
     }
 }
