@@ -234,6 +234,10 @@ public partial class InteractionPlacementController : MonoBehaviour
     private sealed class PlacedOperationMember
     {
         public string placedId;
+        public string guid;
+        public bool createsNewRecord;
+        public StoneInfo stone;
+        public PlacementItemData sourceRecord;
         public GameObject instance;
         public Transform originalParent;
         public int originalSiblingIndex;
@@ -248,6 +252,7 @@ public partial class InteractionPlacementController : MonoBehaviour
         new List<PlacedOperationMember>();
     private GameObject _placedOperationGroup;
     private bool _editingPlacedGroup;
+    private bool _copyingPlacedGroup;
 
     private bool _placedVisible = true;
 

@@ -346,7 +346,7 @@ public partial class InteractionPlacementController
                 return;
             }
 
-            Vector2 size = new Vector2(300f, 132f);
+            Vector2 size = new Vector2(320f, 132f);
             RectTransform panel = CreateRuntimePanel("PlacedStoneOperationPanel", root, size, btnUndo);
             _placedOperationActionPanel = panel.gameObject;
             _placedOperationSelectionCountText = CreateRuntimeText(
@@ -356,8 +356,9 @@ public partial class InteractionPlacementController
                 18,
                 TextAlignmentOptions.Left,
                 new Rect(14, -12, size.x - 28f, 30f));
-            CreateRuntimeButton(panel, "UndoSelected", "撤销", new Rect(14, -62, 126, 44), UndoSelectedPlacedStones);
-            CreateRuntimeButton(panel, "OperateSelected", "操作", new Rect(160, -62, 126, 44), BeginPlacedGroupOperation);
+            CreateRuntimeButton(panel, "UndoSelected", "撤销", new Rect(14, -62, 88, 44), UndoSelectedPlacedStones);
+            CreateRuntimeButton(panel, "OperateSelected", "操作", new Rect(116, -62, 88, 44), BeginPlacedGroupOperation);
+            CreateRuntimeButton(panel, "CopySelected", "复制", new Rect(218, -62, 88, 44), CopySelectedPlacedStones);
         }
 
         if (_placedOperationSelectionCountText != null)
@@ -522,6 +523,16 @@ public partial class InteractionPlacementController
 
     private void BeginPlacedGroupOperation()
     {
+        BeginPlacedGroupOperation(false);
+    }
+
+    private void CopySelectedPlacedStones()
+    {
+        BeginPlacedGroupOperation(true);
+    }
+
+    private void BeginPlacedGroupOperation(bool createCopies)
+    {
         if (_selectedPlacedIds.Count <= 0 || _logService == null)
         {
             SetStatusBase("请先选择需要操作的已归安石件.");
@@ -541,14 +552,22 @@ public partial class InteractionPlacementController
         for (int i = 0; i < selectedIds.Count; i++)
         {
             string placedId = selectedIds[i];
+            PlacementItemData sourceRecord = FindPlacementRecord(placedId);
             if (!spawnedById.TryGetValue(placedId, out GameObject instance) ||
                 instance == null ||
-                FindPlacementRecord(placedId) == null)
+                sourceRecord == null)
+                continue;
+
+            StoneInfo stone = Stones.Find(value =>
+                value != null && value.Id == sourceRecord.stoneId);
+            if (createCopies && stone == null)
                 continue;
 
             _placedOperationMembers.Add(new PlacedOperationMember
             {
                 placedId = placedId,
+                stone = stone,
+                sourceRecord = sourceRecord,
                 instance = instance,
                 originalParent = instance.transform.parent,
                 originalSiblingIndex = instance.transform.GetSiblingIndex(),
@@ -560,8 +579,76 @@ public partial class InteractionPlacementController
 
         if (_placedOperationMembers.Count <= 0)
         {
-            SetStatusBase("无法开始操作:没有找到有效的已归安石件.");
+            SetStatusBase(createCopies
+                ? "无法复制:没有找到有效的已归安石件或石件信息."
+                : "无法开始操作:没有找到有效的已归安石件.");
             return;
+        }
+
+        if (createCopies)
+        {
+            // 先清除原件的选择高亮,再创建副本,避免把选择颜色复制到新石件上.
+            ClearPlacedSelection();
+            DestroyPlacedOperationActionPanel();
+            _pickPlacedToUndoMode = false;
+
+            var sourceMembers = new List<PlacedOperationMember>(_placedOperationMembers);
+            _placedOperationMembers.Clear();
+            for (int i = 0; i < sourceMembers.Count; i++)
+            {
+                PlacedOperationMember source = sourceMembers[i];
+                if (source.instance == null || source.stone == null || source.sourceRecord == null)
+                    continue;
+
+                GameObject copy = Instantiate(source.instance, parent);
+
+                // 不依赖Instantiate和父层级换算的默认行为.副本刚生成时必须与
+                // 原件的世界位置、世界旋转和当前缩放保持一致.
+                copy.transform.position = source.originalWorldPosition;
+                copy.transform.rotation = source.originalWorldRotation;
+                copy.transform.localScale = source.originalLocalScale;
+
+                OverlapTintHighlighter copiedTint = copy.GetComponent<OverlapTintHighlighter>();
+                if (copiedTint != null)
+                {
+                    copiedTint.SetOverlapping(false, true);
+                    Destroy(copiedTint);
+                }
+
+                string guid = Guid.NewGuid().ToString("N");
+                string placedId = "Placed_" + guid;
+                while (spawnedById.ContainsKey(placedId))
+                {
+                    guid = Guid.NewGuid().ToString("N");
+                    placedId = "Placed_" + guid;
+                }
+
+                copy.name = "CopyPreview_" + guid;
+                ApplyLayerRecursive(copy.transform, LayerMask.NameToLayer(stoneLayerName));
+                EnsureStoneMeshColliders(copy);
+
+                _placedOperationMembers.Add(new PlacedOperationMember
+                {
+                    placedId = placedId,
+                    guid = guid,
+                    createsNewRecord = true,
+                    stone = source.stone,
+                    sourceRecord = source.sourceRecord,
+                    instance = copy,
+                    originalParent = parent,
+                    originalSiblingIndex = copy.transform.GetSiblingIndex(),
+                    originalWorldPosition = copy.transform.position,
+                    originalWorldRotation = copy.transform.rotation,
+                    originalLocalScale = copy.transform.localScale
+                });
+            }
+
+            if (_placedOperationMembers.Count <= 0)
+            {
+                SetStatusBase("复制失败:没有成功生成石件副本.");
+                UpdateUI();
+                return;
+            }
         }
 
         Vector3 center = CalculatePlacedOperationCenter(_placedOperationMembers);
@@ -571,14 +658,29 @@ public partial class InteractionPlacementController
         _placedOperationGroup.transform.localRotation = Quaternion.identity;
         _placedOperationGroup.transform.localScale = Vector3.one;
 
-        ClearPlacedSelection();
-        DestroyPlacedOperationActionPanel();
-        _pickPlacedToUndoMode = false;
+        if (!createCopies)
+        {
+            ClearPlacedSelection();
+            DestroyPlacedOperationActionPanel();
+            _pickPlacedToUndoMode = false;
+        }
 
         for (int i = 0; i < _placedOperationMembers.Count; i++)
-            _placedOperationMembers[i].instance.transform.SetParent(_placedOperationGroup.transform, true);
+        {
+            PlacedOperationMember member = _placedOperationMembers[i];
+            member.instance.transform.SetParent(_placedOperationGroup.transform, true);
+
+            // 多石件组成临时操作组后再次以原件世界姿态校正,避免旋转或缩放过的
+            // 扫描根层级造成副本组在出现瞬间发生偏移.
+            if (member.createsNewRecord)
+            {
+                member.instance.transform.position = member.originalWorldPosition;
+                member.instance.transform.rotation = member.originalWorldRotation;
+            }
+        }
 
         _editingPlacedGroup = true;
+        _copyingPlacedGroup = createCopies;
         _previewInstance = _placedOperationGroup;
         _previewManipulator = _placedOperationGroup.AddComponent<StoneManipulator>();
         _previewManipulator.Configure(modelRootObject, modelCamera, manipulationSpace, _baseLocalToWorld);
@@ -596,7 +698,9 @@ public partial class InteractionPlacementController
         SetState(PlacementState.PreviewManipulating);
         EnablePreviewManipulation(true);
         ShowRightSpeedPanel();
-        SetStatusBase("正在整体操作" + _placedOperationMembers.Count + "件已归安石件,组内相对位置保持不变.");
+        SetStatusBase(createCopies
+            ? "已复制" + _placedOperationMembers.Count + "件石件,副本组已进入整体归安操作状态."
+            : "正在整体操作" + _placedOperationMembers.Count + "件已归安石件,组内相对位置保持不变.");
     }
 
     private static Vector3 CalculatePlacedOperationCenter(List<PlacedOperationMember> members)
@@ -670,12 +774,50 @@ public partial class InteractionPlacementController
         }
         var items = new List<PlacementItemData>(_logService.PlacedItems);
         int updatedCount = 0;
+        int copiedCount = 0;
         for (int i = 0; i < _placedOperationMembers.Count; i++)
         {
             PlacedOperationMember member = _placedOperationMembers[i];
             if (member.instance == null) continue;
 
             member.instance.transform.SetParent(parent, true);
+            if (member.createsNewRecord)
+            {
+                if (member.stone == null) continue;
+
+                member.instance.name = member.placedId;
+                RegisterPagePlacedItem(
+                    member.instance,
+                    member.stone,
+                    member.guid,
+                    member.placedId);
+                spawnedById[member.placedId] = member.instance;
+
+                PlacementItemData source = member.sourceRecord;
+                string modelName = GetPageStoneModelName(member.stone);
+                items.Add(new PlacementItemData
+                {
+                    guid = member.guid,
+                    // 副本是新的归安记录,不沿用原记录的数据库序号.
+                    recordId = 0,
+                    stoneId = member.stone.Id,
+                    stoneName = source != null && !string.IsNullOrWhiteSpace(source.stoneName)
+                        ? source.stoneName
+                        : modelName,
+                    modelFileName = source != null && !string.IsNullOrWhiteSpace(source.modelFileName)
+                        ? source.modelFileName
+                        : modelName,
+                    worldPosition = member.instance.transform.position,
+                    worldRotationEuler = member.instance.transform.rotation.eulerAngles,
+                    id = member.placedId,
+                    localPosition = member.instance.transform.localPosition,
+                    localRotationEuler = member.instance.transform.localEulerAngles,
+                    localScale = member.instance.transform.localScale
+                });
+                copiedCount++;
+                continue;
+            }
+
             PlacementItemData data = items.Find(value => value != null && value.id == member.placedId);
             if (data == null) continue;
 
@@ -689,6 +831,8 @@ public partial class InteractionPlacementController
 
         GameObject group = _placedOperationGroup;
         _editingPlacedGroup = false;
+        bool completedCopy = _copyingPlacedGroup;
+        _copyingPlacedGroup = false;
         _placedOperationGroup = null;
         _placedOperationMembers.Clear();
         _previewInstance = null;
@@ -704,7 +848,9 @@ public partial class InteractionPlacementController
         SetState(PlacementState.Placed);
         RestoreRightPanelAfterConfirm();
         BuildStoneList();
-        SaveSnapshotNow("已调整" + updatedCount + "件石件,独立归安记录已更新.");
+        SaveSnapshotNow(completedCopy
+            ? "已复制归安" + copiedCount + "件石件,独立归安记录已生成."
+            : "已调整" + updatedCount + "件石件,独立归安记录已更新.");
     }
 
     private void RestorePlacedOperationForTeardown()
@@ -717,6 +863,11 @@ public partial class InteractionPlacementController
         {
             PlacedOperationMember member = _placedOperationMembers[i];
             if (member.instance == null) continue;
+            if (member.createsNewRecord)
+            {
+                DetachPageItemBeforeDestroy(member.instance);
+                continue;
+            }
             member.instance.transform.SetParent(member.originalParent, true);
             member.instance.transform.position = member.originalWorldPosition;
             member.instance.transform.rotation = member.originalWorldRotation;
@@ -728,6 +879,7 @@ public partial class InteractionPlacementController
 
         GameObject group = _placedOperationGroup;
         _editingPlacedGroup = false;
+        _copyingPlacedGroup = false;
         _placedOperationGroup = null;
         _placedOperationMembers.Clear();
         _previewInstance = null;
