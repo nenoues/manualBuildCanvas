@@ -103,6 +103,7 @@ public partial class InteractionPlacementController
         _progressVersionListPanel = panel.gameObject;
         _progressPanelIsSaveMode = true;
         _progressPanelSelectedPageIndex = -1;
+        _progressPanelExportMode = false;
         CreateRuntimeText(panel, "Title", "选择要保存归安进度的页面", 20, TextAlignmentOptions.Left, new Rect(14, -10, progressVersionPanelSize.x - 98, 28));
         CreateRuntimeButton(panel, "Close", "关闭", new Rect(progressVersionPanelSize.x - 78, -8, 64, 30), DestroyProgressVersionListPanel);
         Rect scrollRectArea = new Rect(10, -48, progressVersionPanelSize.x - 20, progressVersionPanelSize.y - 58);
@@ -147,6 +148,7 @@ public partial class InteractionPlacementController
         _progressVersionListPanel = panel.gameObject;
         _progressPanelIsSaveMode = false;
         _progressPanelSelectedPageIndex = -1;
+        _progressPanelExportMode = false;
 
         CreateRuntimeText(panel, "Title", "选择要恢复归安进度的页面", 20, TextAlignmentOptions.Left, new Rect(14, -10, progressVersionPanelSize.x - 98, 28));
         CreateRuntimeButton(panel, "Close", "关闭", new Rect(progressVersionPanelSize.x - 78, -8, 64, 30), DestroyProgressVersionListPanel);
@@ -155,7 +157,7 @@ public partial class InteractionPlacementController
         CreatePageSelectionScrollList(panel, scrollRectArea, pages, false);
     }
 
-    private void ShowPageProgressRecordsPanel(int pageIndex, bool saveMode)
+    private void ShowPageProgressRecordsPanel(int pageIndex, bool saveMode, bool exportMode = false)
     {
         PageProgressRootBinding binding = null;
         List<PageProgressRootBinding> pages = GetConfiguredPageProgressRoots();
@@ -187,6 +189,7 @@ public partial class InteractionPlacementController
         _progressVersionListPanel = panel.gameObject;
         _progressPanelIsSaveMode = saveMode;
         _progressPanelSelectedPageIndex = pageIndex;
+        _progressPanelExportMode = exportMode;
 
         CreateRuntimeText(panel, "Title", "页面" + pageIndex + "归安记录", 20,
             TextAlignmentOptions.Left, new Rect(14, -10, progressVersionPanelSize.x - 174, 28));
@@ -194,14 +197,15 @@ public partial class InteractionPlacementController
             saveMode ? (Action)ShowSavePageListPanel : ShowProgressVersionListPanel);
         CreateRuntimeButton(panel, "Close", "关闭", new Rect(progressVersionPanelSize.x - 78, -8, 64, 30), DestroyProgressVersionListPanel);
 
-        float listTop = -48f;
+        float listTop = -90f;
+        CreateRuntimeButton(panel, "ExportModel", "导出模型", new Rect(10, -48, 110, 34),
+            EnterExportModeForCurrentPage);
         if (saveMode)
         {
-            CreateRuntimeButton(panel, "SaveNew", "新增保存", new Rect(10, -48, 110, 34),
+            CreateRuntimeButton(panel, "SaveNew", "新增保存", new Rect(130, -48, 110, 34),
                 () => ShowSaveRemarkPanel(pageIndex));
             CreateRuntimeText(panel, "SaveHint", "先查看已有记录,再新增本页归安进度.", 15,
-                TextAlignmentOptions.Left, new Rect(132, -52, progressVersionPanelSize.x - 146, 28));
-            listTop = -90f;
+                TextAlignmentOptions.Left, new Rect(252, -52, progressVersionPanelSize.x - 266, 28));
         }
 
         Rect scrollRectArea = new Rect(10, listTop, progressVersionPanelSize.x - 20,
@@ -212,12 +216,39 @@ public partial class InteractionPlacementController
         SetStatusBase("已进入页面" + pageIndex + "归安记录,记录数量:" + versions.Count + ".");
     }
 
+    private void EnterExportModeForCurrentPage()
+    {
+        if (_progressPanelSelectedPageIndex < 0) return;
+        _progressPanelExportMode = true;
+        ShowPageProgressRecordsPanel(_progressPanelSelectedPageIndex, _progressPanelIsSaveMode, true);
+        SetStatusBase("请选择要导出的归安记录.");
+    }
+
+    private void ShowExportIncludeMainModelDialog(int pageIndex, string timestamp)
+    {
+        DestroyProgressVersionListPanel();
+        RectTransform root = GetDynamicUiRoot();
+        if (root == null) return;
+
+        var panel = CreateRuntimePanel("PlacementExportIncludeMainModelPanel", root,
+            new Vector2(430f, 190f), btnSaveProgress != null ? btnSaveProgress : btnLoadProgress);
+        _progressVersionListPanel = panel.gameObject;
+        CreateRuntimeText(panel, "Title", "是否附带主模型一起导出？", 20,
+            TextAlignmentOptions.Left, new Rect(14, -14, 400, 32));
+        CreateRuntimeText(panel, "Hint", "选择否时只导出当前归安记录中的石件.", 15,
+            TextAlignmentOptions.Left, new Rect(14, -54, 400, 28));
+        CreateRuntimeButton(panel, "Yes", "是", new Rect(190, -122, 92, 38),
+            () => ExportPageVersion(pageIndex, timestamp, true));
+        CreateRuntimeButton(panel, "No", "否", new Rect(292, -122, 92, 38),
+            () => ExportPageVersion(pageIndex, timestamp, false));
+    }
+
     private void RefreshProgressVersionListPanelIfOpen()
     {
         if (_progressVersionListPanel != null)
         {
             if (_progressPanelSelectedPageIndex >= 0)
-                ShowPageProgressRecordsPanel(_progressPanelSelectedPageIndex, _progressPanelIsSaveMode);
+                ShowPageProgressRecordsPanel(_progressPanelSelectedPageIndex, _progressPanelIsSaveMode, _progressPanelExportMode);
             else if (_progressPanelIsSaveMode)
                 ShowSavePageListPanel();
             else
@@ -233,6 +264,7 @@ public partial class InteractionPlacementController
         _progressVersionListPanel = null;
         _progressPanelIsSaveMode = false;
         _progressPanelSelectedPageIndex = -1;
+        _progressPanelExportMode = false;
     }
 
 }

@@ -328,9 +328,15 @@ public partial class InteractionPlacementController
 
             var button = itemGo.GetComponent<Button>();
             button.targetGraphic = image;
-            button.interactable = !saveMode && binding.scanRoot != null;
+            button.interactable = (_progressPanelExportMode || !saveMode) && binding.scanRoot != null;
 
-            if (!saveMode && binding.scanRoot != null)
+            if (_progressPanelExportMode && binding.scanRoot != null)
+            {
+                string exportTimestamp = version.timestamp;
+                int exportPage = pageIndex;
+                button.onClick.AddListener(() => ShowExportIncludeMainModelDialog(exportPage, exportTimestamp));
+            }
+            else if (!saveMode && binding.scanRoot != null)
             {
                 string ts = version.timestamp;
                 int selectedPage = pageIndex;

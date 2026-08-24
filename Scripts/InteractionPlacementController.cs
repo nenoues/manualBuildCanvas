@@ -198,6 +198,7 @@ public partial class InteractionPlacementController : MonoBehaviour
     private string _pageProgressStorageRoot;
     private int _resolvedProgressPageIndex = -1;
     private bool _pageProgressIoBusy;
+    private bool _progressPanelExportMode;
     private readonly Dictionary<int, string> _activeProgressVersionByPage = new Dictionary<int, string>();
     private readonly Dictionary<int, string> _activeProgressRemarkByPage = new Dictionary<int, string>();
 
